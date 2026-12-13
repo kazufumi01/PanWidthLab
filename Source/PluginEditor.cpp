@@ -137,6 +137,32 @@ void LabLookAndFeel::drawToggleButton (juce::Graphics& g, juce::ToggleButton& b,
 //==============================================================================
 void StereoFieldView::update() { proc.copyScope (m, s); repaint(); }
 
+int StereoFieldView::hitMemo (juce::Point<float> pt) const
+{
+    if (! pw::missionAt (proc.getMission()).parts) return -1;
+    for (int p = pw::kParts - 1; p >= 0; --p) if (memoRects[(size_t) p].expanded (2.0f).contains (pt)) return p;
+    return -1;
+}
+float StereoFieldView::posForX (float x) const
+{
+    return juce::jlimit (-1.0f, 1.0f, (x - memoLine.getCentreX()) / (memoLine.getWidth() * 0.5f));
+}
+void StereoFieldView::mouseMove (const juce::MouseEvent& e) { setMouseCursor (hitMemo (e.position) >= 0 ? juce::MouseCursor::LeftRightResizeCursor : juce::MouseCursor::NormalCursor); }
+void StereoFieldView::mouseDown (const juce::MouseEvent& e) { dragPart = hitMemo (e.position); }
+void StereoFieldView::mouseDrag (const juce::MouseEvent& e)
+{
+    if (dragPart < 0) return;
+    float p = posForX (e.position.x);
+    if (std::abs (p) < 0.04f) p = 0.0f;   // snaps to C
+    proc.memoPos[(size_t) dragPart] = std::round (p * 20.0f) / 20.0f;   // steps of 5 (L5, L10 …)
+    repaint();
+}
+void StereoFieldView::mouseDoubleClick (const juce::MouseEvent& e)
+{
+    const int p = hitMemo (e.position);
+    if (p >= 0) { proc.memoPos[(size_t) p] = PanWidthProcessor::kUnplaced; repaint(); }
+}
+
 void StereoFieldView::paint (juce::Graphics& g)
 {
     const bool ja = proc.isJapanese();
@@ -145,10 +171,12 @@ void StereoFieldView::paint (juce::Graphics& g)
 
     const auto& mission = pw::missionAt (proc.getMission());
     const bool hide = jpk::lab::hideMetersUntilReveal (proc.getLevel()) && ! proc.revealed;
-    auto strip = r.removeFromBottom (86.0f).reduced (24.0f, 10.0f);
+    auto strip = r.removeFromBottom (mission.parts ? 178.0f : 86.0f).reduced (24.0f, 10.0f);
+    juce::Rectangle<float> memoStrip;
+    if (mission.parts) memoStrip = strip.removeFromBottom (112.0f);
     auto scope = r.reduced (10.0f);
 
-    // goniometer: x = S (L left, R right), y = M (up); 45° guides = hard L / hard R
+    // goniometer: x = −S so that L is upper-left and R upper-right, y = M (up); 45° guides = hard L / hard R
     const float rad = std::min (scope.getWidth() * 0.5f, scope.getHeight()) - 16.0f;
     const juce::Point<float> o (scope.getCentreX(), scope.getBottom() - 6.0f);
     g.setColour (kLine.brighter (0.2f));
@@ -182,22 +210,27 @@ void StereoFieldView::paint (juce::Graphics& g)
         {
             float mm = m[(size_t) i], ss = s[(size_t) i];
             if (mm < 0.0f) { mm = -mm; ss = -ss; }   // fold to the upper half (half-plane goniometer)
-            g.fillRect (o.x + ss * k - 1.0f, o.y - mm * k - 1.0f, 2.0f, 2.0f);
+            g.fillRect (o.x - ss * k - 1.0f, o.y - mm * k - 1.0f, 2.0f, 2.0f);   // S = (L−R)/2 > 0 means left
         }
     }
 
-    // position strip: L … C … R
-    const float y = strip.getCentreY() + 8.0f;
-    g.setColour (kLine.brighter (0.35f)); g.drawLine (strip.getX(), y, strip.getRight(), y, 2.0f);
-    for (int t = -4; t <= 4; ++t)
+    // position strip(s): L … C … R
+    auto drawLine = [&] (juce::Rectangle<float> st, float yLine, const juce::String& caption)
     {
-        const float x = strip.getCentreX() + strip.getWidth() * 0.5f * t / 4.0f;
-        g.drawLine (x, y - (t == 0 ? 9.0f : 4.0f), x, y + (t == 0 ? 9.0f : 4.0f), t == 0 ? 2.0f : 1.0f);
-    }
-    g.setColour (kMuted); g.setFont (uiFont (10.5f, true));
-    g.drawText ("L100", juce::Rectangle<float> (strip.getX() - 20.0f, y + 8.0f, 50.0f, 16.0f), juce::Justification::left);
-    g.drawText ("C", juce::Rectangle<float> (strip.getCentreX() - 10.0f, y + 8.0f, 20.0f, 16.0f), juce::Justification::centred);
-    g.drawText ("R100", juce::Rectangle<float> (strip.getRight() - 30.0f, y + 8.0f, 50.0f, 16.0f), juce::Justification::right);
+        g.setColour (kLine.brighter (0.35f)); g.drawLine (st.getX(), yLine, st.getRight(), yLine, 2.0f);
+        for (int t = -4; t <= 4; ++t)
+        {
+            const float x = st.getCentreX() + st.getWidth() * 0.5f * t / 4.0f;
+            g.drawLine (x, yLine - (t == 0 ? 9.0f : 4.0f), x, yLine + (t == 0 ? 9.0f : 4.0f), t == 0 ? 2.0f : 1.0f);
+        }
+        g.setColour (kMuted); g.setFont (uiFont (10.5f, true));
+        g.drawText ("L100", juce::Rectangle<float> (st.getX() - 20.0f, yLine + 8.0f, 50.0f, 16.0f), juce::Justification::left);
+        g.drawText ("C", juce::Rectangle<float> (st.getCentreX() - 10.0f, yLine + 8.0f, 20.0f, 16.0f), juce::Justification::centred);
+        g.drawText ("R100", juce::Rectangle<float> (st.getRight() - 30.0f, yLine + 8.0f, 50.0f, 16.0f), juce::Justification::right);
+        if (caption.isNotEmpty()) g.drawText (caption, juce::Rectangle<float> (st.getX() - 20.0f, yLine - 26.0f, 300.0f, 14.0f), juce::Justification::left);
+    };
+    const float y = strip.getBottom() - 26.0f;
+    drawLine (strip, y, mission.parts ? u8 (ja ? "あなた（ノブの位置）" : "Yours (knob positions)") : juce::String());
     auto xOf = [&] (float p) { return strip.getCentreX() + strip.getWidth() * 0.5f * juce::jlimit (-1.0f, 1.0f, p); };
     g.setFont (uiFont (10.0f, true));
     if (mission.parts)
@@ -211,7 +244,7 @@ void StereoFieldView::paint (juce::Graphics& g)
         for (int p : order)
         {
             const float x = xOf (posOf (p));
-            int row = 0; while (row < pw::kParts - 1 && rowEnd[(size_t) row] > x - 74.0f) ++row;
+            int row = 0; while (row < 3 && rowEnd[(size_t) row] > x - 74.0f) ++row;
             rowEnd[(size_t) row] = x;
             const float yy = y - 16.0f - (float) row * 15.0f;
             g.setColour (kAccent); g.fillEllipse (x - 5.0f, y - 5.0f, 10.0f, 10.0f);
@@ -224,6 +257,41 @@ void StereoFieldView::paint (juce::Graphics& g)
                 const float rx = xOf (proc.getChallenge().partPan[(size_t) p]);
                 g.setColour (kClean); g.drawEllipse (rx - 6.0f, y - 6.0f, 12.0f, 12.0f, 1.5f);
             }
+        }
+    }
+    if (mission.parts)
+    {
+        // reference memo: tags start in a tray below the line; drag them up to where you hear each part in the reference
+        const float ym = memoStrip.getY() + 76.0f;
+        memoLine = juce::Rectangle<float> (strip.getX(), ym - 12.0f, strip.getWidth(), 24.0f);
+        drawLine (juce::Rectangle<float> (strip.getX(), memoStrip.getY(), strip.getWidth(), memoStrip.getHeight()), ym, juce::String());
+        g.setColour (kGold); g.setFont (uiFont (10.5f, true));
+        g.drawText (u8 (ja ? "お手本メモ：聴こえた位置へパート名をドラッグ（ダブルクリックで戻す）" : "Reference memo: drag each name to where you hear it (double-click = back)"),
+                    juce::Rectangle<float> (strip.getX() - 20.0f, memoStrip.getY(), 520.0f, 14.0f), juce::Justification::left);
+        auto xm = [&] (float p) { return strip.getCentreX() + strip.getWidth() * 0.5f * juce::jlimit (-1.0f, 1.0f, p); };
+        std::array<int, pw::kParts> order {}; for (int p = 0; p < pw::kParts; ++p) order[(size_t) p] = p;
+        std::sort (order.begin(), order.end(), [&] (int a, int b) { return proc.memoPos[(size_t) a] < proc.memoPos[(size_t) b]; });
+        std::array<float, pw::kParts> rowEnd; rowEnd.fill (-1.0e9f);
+        const float trayW = strip.getWidth() / (float) pw::kParts;
+        g.setFont (uiFont (9.5f, true));
+        for (int p : order)
+        {
+            const bool placed = proc.memoPos[(size_t) p] < PanWidthProcessor::kUnplaced;
+            juce::Rectangle<float> tag;
+            if (placed)
+            {
+                const float x = xm (proc.memoPos[(size_t) p]);
+                int row = 0; while (row < 3 && rowEnd[(size_t) row] > x - 64.0f) ++row;
+                rowEnd[(size_t) row] = x;
+                tag = { x - 30.0f, ym - 22.0f - row * 15.0f - 7.0f, 60.0f, 14.0f };
+                g.setColour (kGold); g.drawLine (x, ym, x, tag.getBottom(), 0.8f); g.fillEllipse (x - 3.0f, ym - 3.0f, 6.0f, 6.0f);
+            }
+            else
+                tag = { strip.getX() + trayW * (float) p + trayW * 0.5f - 30.0f, ym + 28.0f, 60.0f, 15.0f };
+            memoRects[(size_t) p] = tag;
+            g.setColour (kGold.withAlpha (p == dragPart ? 0.55f : (placed ? 0.25f : 0.12f))); g.fillRoundedRectangle (tag, 4.0f);
+            g.setColour (placed ? kGold : kGold.withAlpha (0.75f));
+            g.drawText (u8 (pw::partName (p, ja)), tag, juce::Justification::centred);
         }
     }
     else if (! hide)
@@ -258,6 +326,21 @@ PanWidthView::PanWidthView (PanWidthProcessor& p) : proc (p), field (p)
         refreshTexts();
     };
     for (auto* b : { &retryBtn, &newBtn, &nextBtn, &revealBtn, &langBtn, &hintBtn }) { b->setWantsKeyboardFocus (false); addAndMakeVisible (b); }
+    lastHash = toolsHash();
+    judgeBtn.setWantsKeyboardFocus (false);
+    judgeBtn.onClick = [this] { judge(); };
+    addAndMakeVisible (judgeBtn);
+    liveBtn.setWantsKeyboardFocus (false);
+    liveBtn.setToggleState (proc.isLiveScore(), juce::dontSendNotification);
+    liveBtn.onClick = [this] { proc.setLiveScore (liveBtn.getToggleState()); refreshTexts(); };
+    addAndMakeVisible (liveBtn);
+    for (int i = 0; i < pw::kParts; ++i)
+    {
+        auto& b = soloBtns[(size_t) i];
+        b.setButtonText ("S"); b.setClickingTogglesState (true); b.setWantsKeyboardFocus (false);
+        b.onClick = [this, i] { const int bit = 1 << i; proc.soloMask = soloBtns[(size_t) i].getToggleState() ? (proc.soloMask.load() | bit) : (proc.soloMask.load() & ~bit); };
+        addChildComponent (b);
+    }
     addAndMakeVisible (zoom);
 
     sourceBox.addItemList ({ "Input", "Demo", "Sample" }, 1);
@@ -380,7 +463,16 @@ void PanWidthView::refreshTexts()
 
     const bool parts = m.parts;
     for (auto* c : std::initializer_list<juce::Component*> { &pan, &panL, &width, &widthL, &delayL, &delayLL, &delayR, &delayRL, &polBtn }) c->setVisible (! parts);
-    for (int i = 0; i < pw::kParts; ++i) { partKnobs[(size_t) i].setVisible (parts); partLabels[(size_t) i].setVisible (parts); }
+    for (int i = 0; i < pw::kParts; ++i)
+    {
+        partKnobs[(size_t) i].setVisible (parts); partLabels[(size_t) i].setVisible (parts); soloBtns[(size_t) i].setVisible (parts);
+        soloBtns[(size_t) i].setToggleState ((proc.soloMask.load() >> i) & 1, juce::dontSendNotification);
+        soloBtns[(size_t) i].setTooltip (tr ("ソロ：このパートだけを聴く（複数可・保存しない）", "Solo: hear only this part (several allowed, not saved)"));
+    }
+    liveBtn.setButtonText (tr ("点数を常に表示", "Always show score"));
+    liveBtn.setToggleState (proc.isLiveScore(), juce::dontSendNotification);
+    judgeBtn.setButtonText (tr ("判定する", "Judge"));
+    judgeBtn.setVisible (! proc.isLiveScore());
     sourceBox.setEnabled (! parts);
     lastSeed = proc.getChallenge().seed;
     resized();
@@ -393,11 +485,17 @@ void PanWidthView::timerCallback()
     refR = proc.refReading(); probR = proc.problemReading(); yourR = proc.yourReading();
     score = proc.currentScore();
     const int mi = proc.getMission();
-    if (score.valid && score.passed && ! proc.getProgress().isPassed (pw::missionAt (mi).code))
+    const double now = juce::Time::getMillisecondCounterHiRes();
+    const float h = toolsHash();
+    if (h != lastHash) { lastHash = h; proc.lastToolChange = now; if (proc.hasJudged) proc.judgedStale = true; }
+    if (proc.judgePendingAt > 0.0 && now >= proc.judgePendingAt) judge();
+    const bool passedNow = proc.isLiveScore() ? (score.valid && score.passed) : (proc.hasJudged && ! proc.judgedStale && proc.judged.passed);
+    if (passedNow && ! proc.getProgress().isPassed (pw::missionAt (mi).code))
     {
         proc.getProgress().markPassed (pw::missionAt (mi).code);
         refreshMissionBox();
     }
+    judgeBtn.setEnabled (proc.judgePendingAt <= 0.0);
     if (mi != lastMission || proc.getChallenge().seed != lastSeed) { lastMission = mi; refreshTexts(); }
     const int mon = (int) proc.apvts.getRawParameterValue (pid::monitor)->load();
     for (int i = 0; i < 3; ++i) monBtns[(size_t) i].setToggleState (i == mon, juce::dontSendNotification);
@@ -414,6 +512,26 @@ void PanWidthView::timerCallback()
 
     field.update();
     repaint (cardArea); repaint (meterArea); repaint (resultArea);
+}
+
+float PanWidthView::toolsHash() const
+{
+    float h = 0.0f, k = 1.0f;
+    for (auto* id : { pid::pan, pid::width, pid::delayL, pid::delayR, pid::polR }) { h += k * proc.apvts.getRawParameterValue (id)->load(); k *= 1.37f; }
+    for (int i = 0; i < pw::kParts; ++i) { h += k * proc.apvts.getRawParameterValue (pid::partPan (i))->load(); k *= 1.37f; }
+    return h;
+}
+
+// Judge: the result is taken once the 3 s measuring window has settled after your last change.
+void PanWidthView::judge()
+{
+    const double now = juce::Time::getMillisecondCounterHiRes(), ready = proc.lastToolChange + 3200.0;
+    if (now < ready) { proc.judgePendingAt = ready; repaint(); return; }
+    proc.judgePendingAt = 0.0;
+    const auto sc = proc.currentScore();
+    if (! sc.valid) { proc.hasJudged = false; repaint(); return; }
+    proc.judged = sc; proc.hasJudged = true; proc.judgedStale = false;
+    repaint();
 }
 
 //==============================================================================
@@ -463,7 +581,7 @@ juce::String PanWidthView::criteriaText() const
     return t + (s.isEmpty() ? tr ("音を再生すると表示します", "shown when sound plays") : s.joinIntoString (tr ("、", ", ")));
 }
 
-juce::String PanWidthView::coachText() const
+juce::String PanWidthView::coachText (const jpk::lab::ScoreResult& score) const
 {
     const auto& m = pw::missionAt (proc.getMission());
     if (! score.valid) return {};
@@ -499,7 +617,7 @@ void PanWidthView::paintCard (juce::Graphics& g, juce::Rectangle<int> area)
     auto titleRow = r.removeFromTop (26);
     drawPill (g, titleRow.removeFromLeft (48).reduced (0, 2).toFloat(), m.code, kGold, uiFont (10.5f, true));
     auto status = titleRow.removeFromRight (76);
-    if (score.valid) drawPill (g, status.reduced (1, 4).toFloat(), score.passed ? tr ("合格", "PASS") : tr ("進行中", "ACTIVE"), score.passed ? kPass : kAccent, uiFont (9.5f, true));
+    if (scoreVisible() && shownScore().valid) drawPill (g, status.reduced (1, 4).toFloat(), shownScore().passed ? tr ("合格", "PASS") : tr ("もう一度", "RETRY"), shownScore().passed ? kPass : kAccent, uiFont (9.5f, true));
     g.setColour (kText); g.setFont (uiFont (14.0f, true));
     g.drawFittedText (m.title.get (j), r.removeFromTop (42), juce::Justification::topLeft, 2);
 
@@ -643,15 +761,37 @@ void PanWidthView::paintResult (juce::Graphics& g, juce::Rectangle<int> area)
     auto head = r.removeFromTop (24);
     g.setColour (kGold); g.setFont (uiFont (12.0f, true));
     g.drawText (tr ("判定", "RESULT"), head, juce::Justification::centredLeft);
+    const bool live = proc.isLiveScore();
+    if (! live) r.removeFromTop (44);   // the Judge button
+    if (! live && proc.judgePendingAt > 0.0)
+    {
+        g.setColour (kGold); g.setFont (uiFont (11.0f, true));
+        g.drawFittedText (tr ("判定中…（音が落ち着くまで数秒お待ちください）", "Judging… (a few seconds while the sound settles)"), r.removeFromTop (40), juce::Justification::topLeft, 2);
+        return;
+    }
     if (! score.valid)
     {
         g.setColour (kMuted); g.setFont (uiFont (11.0f));
-        g.drawFittedText (tr ("▶ で再生すると判定が始まります（約3秒で安定）。", "Press ▶: judging starts with sound (settles in ~3 s)."), r, juce::Justification::centredTop, 3);
+        g.drawFittedText (tr ("▶ で再生すると判定できます（約3秒で安定）。", "Press ▶: judging needs sound (settles in ~3 s)."), r, juce::Justification::centredTop, 3);
         return;
     }
+    if (! live && ! proc.hasJudged)
+    {
+        g.setColour (kText.withAlpha (0.9f)); g.setFont (uiFont (11.0f));
+        g.drawFittedText (tr ("耳で聴いて設定できたら［判定する］を押してください。合格かどうかと点数は、判定のあとに表示されます。\n\n（いつも点数を見ながら練習したいときは「点数を常に表示」をオンに）",
+                              "When you have set it by ear, press Judge. Pass or fail and the score appear after judging.\n\n(To practise with the score always visible, switch on \"Always show score\".)"),
+                          r, juce::Justification::topLeft, 8);
+        return;
+    }
+    const auto& score = shownScore();
+    if (! live && proc.judgedStale)
+    {
+        g.setColour (kGold); g.setFont (uiFont (10.5f, true));
+        g.drawFittedText (tr ("設定を変えました。もう一度［判定する］を押してください（下は前回の判定）。", "Settings changed. Press Judge again (below: the last judgement)."), r.removeFromTop (34), juce::Justification::topLeft, 2);
+    }
     g.setColour (score.passed ? kPass : kAccent); g.setFont (uiFont (13.0f, true));
-    g.drawText ((score.passed ? tr ("合格 ✓  ", "PASS ✓  ") : tr ("まだ  ", "Not yet  ")) + juce::String (juce::roundToInt (score.score)) + tr (" 点", " pts"),
-                head, juce::Justification::centredRight);
+    g.drawText ((score.passed ? tr ("合格 ✓  ", "PASS ✓  ") : (live ? tr ("まだ  ", "Not yet  ") : tr ("不合格  ", "Fail  "))) + juce::String (juce::roundToInt (score.score)) + tr (" 点", " pts"),
+                head.withTrimmedRight (158), juce::Justification::centredRight);
     const bool hide = hideAnswers();
     const bool compact = score.items.size() > 4;
     for (const auto& it : score.items)
@@ -690,7 +830,7 @@ void PanWidthView::paintResult (juce::Graphics& g, juce::Rectangle<int> area)
     }
     r.removeFromTop (8);
     g.setColour (score.passed ? kPass : kText.withAlpha (0.9f)); g.setFont (uiFont (10.5f));
-    g.drawFittedText (coachText(), r.removeFromTop (110), juce::Justification::topLeft, 6);
+    g.drawFittedText (coachText (score), r.removeFromTop (110), juce::Justification::topLeft, 6);
     if (proc.revealed)
     {
         const auto& c = proc.getChallenge();
@@ -730,6 +870,12 @@ void PanWidthView::resized()
     meterArea = right.removeFromTop (300);
     right.removeFromTop (10);
     resultArea = right;
+    {
+        auto rr = resultArea.reduced (14, 10);
+        auto head = rr.removeFromTop (24);
+        liveBtn.setBounds (head.removeFromRight (150));
+        judgeBtn.setBounds (rr.removeFromTop (40).reduced (0, 4));
+    }
     toolsArea = all.removeFromBottom (210);
     all.removeFromBottom (12);
     fieldArea = all.reduced (6);
@@ -766,7 +912,9 @@ void PanWidthView::resized()
         for (int i = 0; i < pw::kParts; ++i)
         {
             auto col = t.removeFromLeft (w).reduced (4, 0);
-            partLabels[(size_t) i].setBounds (col.removeFromTop (20));
+            auto top = col.removeFromTop (20);
+            soloBtns[(size_t) i].setBounds (top.removeFromRight (22));
+            partLabels[(size_t) i].setBounds (top);
             partKnobs[(size_t) i].setBounds (col.removeFromTop (130));
         }
     }

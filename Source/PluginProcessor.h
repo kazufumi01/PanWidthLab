@@ -59,6 +59,19 @@ public:
     jpk::lab::HintLadder hints;           // here: 2 steps on request (the first move is always shown)
     bool revealed = false;
 
+    // judging: "game" = the result appears only after Judge (default), "live" = the score is always shown
+    bool isLiveScore() const { return (bool) uiState.getProperty ("liveScore", false); }
+    void setLiveScore (bool b) { uiState.setProperty ("liveScore", b, nullptr); }
+    jpk::lab::ScoreResult judged;         // snapshot taken by Judge
+    bool hasJudged = false, judgedStale = false;
+    double judgePendingAt = 0.0;          // ms (Time::getMillisecondCounterHiRes) when a requested judgement is taken
+    double lastToolChange = 0.0;
+
+    // 1-2: listening aids (never saved: solo would otherwise end up in a bounce)
+    std::atomic<int> soloMask { 0 };      // bit p = part p soloed
+    static constexpr float kUnplaced = 9.0f;   // memo tag still in the tray
+    std::array<float, pw::kParts> memoPos { kUnplaced, kUnplaced, kUnplaced, kUnplaced, kUnplaced, kUnplaced, kUnplaced, kUnplaced };   // "reference memo" row (your notes)
+
     // meters (message thread)
     jpk::StereoReading displayReading() const { return displayMeter.read(); }
     jpk::StereoReading refReading() const { return refMeter.read(); }

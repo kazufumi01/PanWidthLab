@@ -1,3 +1,4 @@
+#include <functional>
 // For every mission and several seeds: set the "answer" settings, run the Demo source and check that it passes;
 // also check that leaving the tools neutral does NOT pass. Then render a few screens to PNG.
 #include <juce_audio_utils/juce_audio_utils.h>
@@ -60,9 +61,11 @@ int main (int argc, char** argv)
         }
     }
     // screens
+    std::function<void()> pre;
     auto shot = [&] (int mi, int hintsOpen, bool reveal, int level, const juce::String& name)
     {
         p.setLevel (level); p.setMission (mi); neutral();
+        if (pre) { pre(); pre = nullptr; }
         for (int i = 0; i < hintsOpen; ++i) p.hints.openNext();
         p.revealed = reveal;
         run (p, 4.0);
@@ -86,8 +89,15 @@ int main (int argc, char** argv)
         const bool back = std::abs (p.apvts.getRawParameterValue (pid::width)->load() - 100.0f) < 0.01f && p.apvts.getRawParameterValue (pid::delayR)->load() < 0.01f;
         std::printf ("%s tools reset on new problem: %d\n", back ? "OK" : "NG", (int) back); if (! back) ++fails;
     }
+    p.setLiveScore (true);
     shot (0, 1, false, 0, "m11_beginner_hints");
-    shot (1, 1, false, 1, "m12_parts");
+    p.setLiveScore (false);
+    pre = [&] { p.soloMask = (1 << pw::kGuitar) | (1 << pw::kKeys);
+                p.memoPos[(size_t) pw::kKick] = 0.0f; p.memoPos[(size_t) pw::kGuitar] = -0.8f; p.memoPos[(size_t) pw::kKeys] = 0.7f; p.memoPos[(size_t) pw::kHat] = 0.45f; };
+    shot (1, 1, false, 1, "m12_parts_game");
+    pre = [&] { run (p, 4.0); p.judged = p.currentScore(); p.hasJudged = true; };
+    shot (2, 0, false, 0, "m21_game_judged");
+    p.setLiveScore (true);
     shot (2, 0, false, 0, "m21_beginner");
     shot (4, 0, false, 2, "m31_advanced_hidden");
     shot (4, 2, true, 2, "m31_advanced_reveal");

@@ -4,7 +4,7 @@
 
 ## 概要
 - 製品名：Pan & Width Lab by Johan Plus Kei（仮称。名称は後で変更可）
-- フォルダ `PanWidthLab` / ver 0.1.1 / PLUGIN_CODE `Pwl1` / BUNDLE_ID `com.jpk.panwidthlab`
+- フォルダ `PanWidthLab` / ver 0.1.2 / PLUGIN_CODE `Pwl1` / BUNDLE_ID `com.jpk.panwidthlab`
 - 種別：MIX練習 Lab（Stage 03 Static Balance & Pan の後半）。AU / VST3 / Standalone
 - 一行で：パン・幅（M/S）・Haas・モノ互換を、お手本を聴いて再現するミッションで身につける。
 - 共通コア：jpk-lab-core 0.1.3（StereoMeter＝相関計、LabMission＝ミッション／ヒント／採点／進捗）
@@ -68,7 +68,7 @@
   - モノ化時の低下 D = 10·log10(⟨M_k²⟩ / ((E_LLk + E_RRk)/2)) dB（k は K特性後。L=R で 0、無相関で −3、逆相で −∞→−60 で止める）
   - 位置（ステム）P = (2/π)·atan2(√E_RR, √E_LL)·2 − 1（−1＝左、+1＝右。パン則の逆関数）
 
-## パラメータ（APVTS。0.1.1 で未公開のうちに組み直し。今後は末尾に追加）
+## パラメータ（APVTS。0.1.2 で未公開のうちに組み直し。今後は末尾に追加）
 | ID | 範囲 | 初期値 | 備考 |
 |---|---|---|---|
 | monitor | 0 お手本 / 1 課題 / 2 あなた | 2 | |

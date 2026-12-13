@@ -21,7 +21,8 @@ APVTS::ParameterLayout PanWidthProcessor::createLayout()
     l.add (std::make_unique<AudioParameterChoice> (ParameterID { pid::monitor, 1 }, "Monitor", StringArray { "Reference", "Problem", "Yours" }, 2));
     l.add (std::make_unique<AudioParameterChoice> (ParameterID { pid::source, 1 }, "Source", StringArray { "Input", "Demo", "Sample" }, 1));
     l.add (std::make_unique<AudioParameterFloat> (ParameterID { pid::pan, 1 }, "Pan", NormalisableRange<float> (-1.0f, 1.0f, 0.01f), 0.0f, posAttr));
-    l.add (std::make_unique<AudioParameterFloat> (ParameterID { pid::width, 1 }, "Width", NormalisableRange<float> (0.0f, 200.0f, 1.0f), 100.0f,
+    NormalisableRange<float> widthRange (0.0f, 300.0f, 1.0f); widthRange.setSkewForCentre (100.0f);   // 100 % at 12 o'clock
+    l.add (std::make_unique<AudioParameterFloat> (ParameterID { pid::width, 1 }, "Width", widthRange, 100.0f,
                                                   AudioParameterFloatAttributes().withLabel ("%")));
     l.add (std::make_unique<AudioParameterFloat> (ParameterID { pid::delayL, 1 }, "L Delay", NormalisableRange<float> (0.0f, pw::kMaxDelayMs, 0.1f), 0.0f,
                                                   AudioParameterFloatAttributes().withLabel ("ms")));
@@ -69,6 +70,8 @@ void PanWidthProcessor::resetTools()
 void PanWidthProcessor::publishChallenge()
 {
     hints.reset(); revealed = false;
+    hasJudged = judgedStale = false; judgePendingAt = 0.0;
+    soloMask = 0; memoPos.fill (kUnplaced);
     resetTools();
     { const juce::SpinLock::ScopedLockType sl (challengeLock); audioChallenge = challenge; }
     ++challengeVersion;
@@ -89,6 +92,7 @@ void PanWidthProcessor::newChallenge()
 
 void PanWidthProcessor::retry()
 {
+    hasJudged = judgedStale = false; judgePendingAt = 0.0;
     resetTools();
     meterResetPending = true;
 }
@@ -163,15 +167,17 @@ void PanWidthProcessor::renderParts (int n)
     }
     refBuf.clear(); probBuf.clear(); yourBuf.clear();
     float* tl = partTmp.getWritePointer (0); float* tr = partTmp.getWritePointer (1);
+    const int solo = soloMask.load();
     for (int p = 0; p < pw::kParts; ++p)
     {
+        const float hear = (solo == 0 || (solo & (1 << p)) != 0) ? 1.0f : 0.0f;   // solo: what you hear only, the scoring meters below see every part
         for (int i = 0; i < n; ++i) { const float x = arrangement.part (p, i); tl[i] = x * rgl[p]; tr[i] = x * rgr[p]; }
         partRef[(size_t) p].process (tl, tr, n);
-        refBuf.addFrom (0, 0, partTmp, 0, 0, n); refBuf.addFrom (1, 0, partTmp, 1, 0, n);
-        for (int i = 0; i < n; ++i) { const float x = arrangement.part (p, i); probBuf.addSample (0, i, x * cg); probBuf.addSample (1, i, x * cg);
+        refBuf.addFrom (0, 0, partTmp, 0, 0, n, hear); refBuf.addFrom (1, 0, partTmp, 1, 0, n, hear);
+        for (int i = 0; i < n; ++i) { const float x = arrangement.part (p, i); probBuf.addSample (0, i, x * cg * hear); probBuf.addSample (1, i, x * cg * hear);
                                       tl[i] = x * ugl[p]; tr[i] = x * ugr[p]; }
         partYours[(size_t) p].process (tl, tr, n);
-        yourBuf.addFrom (0, 0, partTmp, 0, 0, n); yourBuf.addFrom (1, 0, partTmp, 1, 0, n);
+        yourBuf.addFrom (0, 0, partTmp, 0, 0, n, hear); yourBuf.addFrom (1, 0, partTmp, 1, 0, n, hear);
     }
     arrangement.advance (n);
 }

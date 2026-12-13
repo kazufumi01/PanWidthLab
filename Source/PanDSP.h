@@ -16,7 +16,7 @@ constexpr float kMaxDelayMs = 30.0f;
 struct StereoSettings
 {
     float pan = 0.0f;      // −1 … +1 (balance on a stereo signal)
-    float width = 1.0f;    // 0 … 2 (S gain)
+    float width = 1.0f;    // 0 … 3 (S gain)
     float delayL = 0.0f;   // ms, like a channel delay / sample delay plug-in on each side
     float delayR = 0.0f;
     bool polR = false;     // invert R
@@ -58,7 +58,7 @@ public:
         const float tL = juce::jlimit (0.0f, kMaxDelayMs, s.delayL) * 0.001f * (float) fs;
         const float tR = juce::jlimit (0.0f, kMaxDelayMs, s.delayR) * 0.001f * (float) fs;
         float gl, gr; balanceGains (s.pan, gl, gr);
-        const float w = juce::jlimit (0.0f, 2.0f, s.width), pol = s.polR ? -1.0f : 1.0f;
+        const float w = juce::jlimit (0.0f, 3.0f, s.width), pol = s.polR ? -1.0f : 1.0f;
         if (first) { curW = w; curGl = gl; curGr = gr; curPol = pol; curDelL = tL; curDelR = tR; first = false; }
         const float inv = 1.0f / (float) std::max (1, n);
         const float dW = (w - curW) * inv, dGl = (gl - curGl) * inv, dGr = (gr - curGr) * inv, dPol = (pol - curPol) * inv;
@@ -137,7 +137,7 @@ inline const std::vector<Mission>& missions()
           T { "左右の広がりが狭くなったミックスを、お手本と同じ広がりに戻す", "The stereo image got narrower: make it as wide as the reference" },
           T { "［お手本］と［課題］で、ギター（左）と鍵盤（右）が端からどれだけ内側に寄ったかを聴きます。Width は 100% が元のまま、上げると広がります。",
               "Compare Reference and Problem: how far have the guitar (left) and keys (right) moved in from the sides? Width 100% = unchanged; higher = wider." },
-          { T { "狭くなった量は 55〜80%。真ん中の音は変わらず、左右に振った音だけが内側に寄っています。", "It was narrowed to 55–80%. The centre is unchanged; only the panned parts moved inwards." },
+          { T { "狭くなった量は 35〜60%。真ん中の音は変わらず、左右に振った音だけが内側に寄っています。", "It was narrowed to 35–60%. The centre is unchanged; only the panned parts moved inwards." },
             T { "Width をおよそ {v} にすると近づきます。", "Width near {v} gets close." } },
           T { "Width は M/S の S（左右の差）の量を変えます。真ん中の音（M）は変わらず、左右に振った音だけが広がったり狭まったりします。",
               "Width changes the amount of S (the L–R difference). The centre (M) stays, only the panned parts spread or close in." },
@@ -222,7 +222,7 @@ inline Challenge makeChallenge (int missionIdx, uint32_t seed)
     switch (c.prob)
     {
         case Prob::Offset:   c.t.pan = sign() * uni (0.25f, 0.6f); break;
-        case Prob::Narrow:   c.t.width = uni (0.55f, 0.8f); break;   // undo needs 125–182 % (Width tops out at 200 %)
+        case Prob::Narrow:   c.t.width = uni (0.35f, 0.6f); break;   // undo needs 167–286 % (Width tops out at 300 %)
         case Prob::Wide:     c.t.width = uni (1.5f, 2.0f); break;
         case Prob::Haas:     oneSide (c.t, uni (6.0f, 20.0f)); break;
         case Prob::Polarity: c.t.polR = true; c.t.width = uni (1.0f, 1.3f); break;
@@ -231,10 +231,10 @@ inline Challenge makeChallenge (int missionIdx, uint32_t seed)
         {
             // centre parts stay centre (the lesson); the others: hats one side, guitar and keys split, pad beside the hats
             const float s = sign();
-            c.partPan[kHat]    = s * uni (0.2f, 0.45f);
-            c.partPan[kGuitar] = -s * uni (0.5f, 0.85f);
-            c.partPan[kKeys]   = s * uni (0.45f, 0.8f);
-            c.partPan[kPad]    = -s * uni (0.2f, 0.45f);
+            c.partPan[kHat]    = s * uni (0.35f, 0.65f);
+            c.partPan[kGuitar] = -s * uni (0.65f, 1.0f);
+            c.partPan[kKeys]   = s * uni (0.6f, 1.0f);
+            c.partPan[kPad]    = -s * uni (0.35f, 0.65f);
             break;
         }
         case Prob::Free: break;

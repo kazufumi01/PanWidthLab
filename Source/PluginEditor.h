@@ -46,16 +46,27 @@ public:
     juce::Label* createSliderTextBox (juce::Slider&) override;
 };
 
-/** Stereo field: what you hear as a goniometer (M up, S sideways) + positions on an L–C–R line. */
+/** Stereo field: what you hear as a goniometer (M up, L upper-left, R upper-right) + positions on an L–C–R line.
+    1-2 adds a "reference memo" row: part tags you drag to where you hear them in the reference (double-click = C). */
 class StereoFieldView : public juce::Component
 {
 public:
     explicit StereoFieldView (PanWidthProcessor& p) : proc (p) {}
     void paint (juce::Graphics&) override;
     void update();
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override { dragPart = -1; }
+    void mouseDoubleClick (const juce::MouseEvent&) override;
+    void mouseMove (const juce::MouseEvent&) override;
 private:
+    int hitMemo (juce::Point<float>) const;
+    float posForX (float x) const;
     PanWidthProcessor& proc;
     std::array<float, PanWidthProcessor::kScopeSize> m {}, s {};
+    std::array<juce::Rectangle<float>, pw::kParts> memoRects {};
+    juce::Rectangle<float> memoLine;
+    int dragPart = -1;
 };
 
 class PanWidthView : public juce::Component, private juce::Timer
@@ -86,7 +97,12 @@ private:
     void paintResult (juce::Graphics&, juce::Rectangle<int>);
     void paintToolsPanel (juce::Graphics&, juce::Rectangle<int>);
     juce::String criteriaText() const;
-    juce::String coachText() const;
+    juce::String coachText (const jpk::lab::ScoreResult&) const;
+    const jpk::lab::ScoreResult& shownScore() const { return proc.isLiveScore() ? score : proc.judged; }
+    bool scoreVisible() const { return proc.isLiveScore() || proc.hasJudged; }
+    void judge();
+    float toolsHash() const;
+    float lastHash = 0.0f;
 
     PanWidthProcessor& proc;
     LabLookAndFeel lnf;   // before the child components so it outlives them
@@ -97,7 +113,9 @@ private:
     using CA = juce::AudioProcessorValueTreeState::ComboBoxAttachment;
 
     juce::ComboBox missionBox, levelBox, sourceBox, sampleBox;
-    juce::TextButton retryBtn, newBtn, nextBtn, revealBtn, langBtn, hintBtn, playBtn, matchBtn;
+    juce::TextButton retryBtn, newBtn, nextBtn, revealBtn, langBtn, hintBtn, playBtn, matchBtn, judgeBtn;
+    juce::ToggleButton liveBtn;
+    std::array<juce::TextButton, pw::kParts> soloBtns;
     std::array<juce::TextButton, 4> monBtns;   // Reference, Problem, Yours, Mono
     juce::Array<juce::File> sampleFiles;
 
