@@ -17,20 +17,22 @@ APVTS::ParameterLayout PanWidthProcessor::createLayout()
 {
     using namespace juce;
     APVTS::ParameterLayout l;
+    auto posAttr = AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) { return pw::posText (v); });
     l.add (std::make_unique<AudioParameterChoice> (ParameterID { pid::monitor, 1 }, "Monitor", StringArray { "Reference", "Problem", "Yours" }, 2));
     l.add (std::make_unique<AudioParameterChoice> (ParameterID { pid::source, 1 }, "Source", StringArray { "Input", "Demo", "Sample" }, 1));
-    l.add (std::make_unique<AudioParameterInt> (ParameterID { pid::demoVar, 1 }, "Demo Pattern", 0, StemSynth::kNumVariations - 1, 0));
-    l.add (std::make_unique<AudioParameterFloat> (ParameterID { pid::pan, 1 }, "Pan", NormalisableRange<float> (-1.0f, 1.0f, 0.01f), 0.0f));
+    l.add (std::make_unique<AudioParameterFloat> (ParameterID { pid::pan, 1 }, "Pan", NormalisableRange<float> (-1.0f, 1.0f, 0.01f), 0.0f, posAttr));
     l.add (std::make_unique<AudioParameterFloat> (ParameterID { pid::width, 1 }, "Width", NormalisableRange<float> (0.0f, 200.0f, 1.0f), 100.0f,
                                                   AudioParameterFloatAttributes().withLabel ("%")));
-    l.add (std::make_unique<AudioParameterFloat> (ParameterID { pid::haasMs, 1 }, "Haas", NormalisableRange<float> (0.0f, pw::kMaxHaasMs, 0.1f), 0.0f,
+    l.add (std::make_unique<AudioParameterFloat> (ParameterID { pid::delayL, 1 }, "L Delay", NormalisableRange<float> (0.0f, pw::kMaxDelayMs, 0.1f), 0.0f,
                                                   AudioParameterFloatAttributes().withLabel ("ms")));
-    l.add (std::make_unique<AudioParameterChoice> (ParameterID { pid::haasSide, 1 }, "Haas Side", StringArray { "L", "R" }, 1));
+    l.add (std::make_unique<AudioParameterFloat> (ParameterID { pid::delayR, 1 }, "R Delay", NormalisableRange<float> (0.0f, pw::kMaxDelayMs, 0.1f), 0.0f,
+                                                  AudioParameterFloatAttributes().withLabel ("ms")));
     l.add (std::make_unique<AudioParameterBool> (ParameterID { pid::polR, 1 }, "Polarity R", false));
     l.add (std::make_unique<AudioParameterBool> (ParameterID { pid::monoChk, 1 }, "Mono Check", false));
     l.add (std::make_unique<AudioParameterBool> (ParameterID { pid::matchLvl, 1 }, "Match Level", true));
-    for (int i = 0; i < pw::kStems; ++i)
-        l.add (std::make_unique<AudioParameterFloat> (ParameterID { pid::stemPan (i), 1 }, "Stem Pan " + String (i + 1), NormalisableRange<float> (-1.0f, 1.0f, 0.01f), 0.0f));
+    for (int i = 0; i < pw::kParts; ++i)
+        l.add (std::make_unique<AudioParameterFloat> (ParameterID { pid::partPan (i), 1 }, String ("Pan ") + pw::partName (i, false),
+                                                      NormalisableRange<float> (-1.0f, 1.0f, 0.01f), 0.0f, posAttr));
     return l;
 }
 
@@ -45,31 +47,50 @@ void PanWidthProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     sr = sampleRate;
     problemTools.prepare (sr); problemTools2.prepare (sr); userTools.prepare (sr);
     displayMeter.prepare (sr, 0.3);
-    refMeter.prepare (sr, 3.0); yourMeter.prepare (sr, 3.0);
-    for (int i = 0; i < pw::kStems; ++i) { stemRef[(size_t) i].prepare (sr, 3.0); stemYours[(size_t) i].prepare (sr, 3.0); }
+    refMeter.prepare (sr, 3.0); probMeter.prepare (sr, 3.0); yourMeter.prepare (sr, 3.0);
+    for (int i = 0; i < pw::kParts; ++i) { partRef[(size_t) i].prepare (sr, 3.0); partYours[(size_t) i].prepare (sr, 3.0); }
     lmProblem.prepare (sr); lmYours.prepare (sr);
-    stems.prepare (sr);
+    arrangement.prepare (sr);
     const int n = std::max (16, samplesPerBlock);
-    refBuf.setSize (2, n); probBuf.setSize (2, n); yourBuf.setSize (2, n); stemTmp.setSize (2, n);
+    refBuf.setSize (2, n); probBuf.setSize (2, n); yourBuf.setSize (2, n); partTmp.setSize (2, n);
     appliedVersion = -1;
     if (uiState.hasProperty ("sampleFile")) samples.load (juce::File (uiState.getProperty ("sampleFile").toString()), sr, nullptr, -18.0f);
+}
+
+//==============================================================================
+void PanWidthProcessor::resetTools()
+{
+    for (auto* id : { pid::pan, pid::width, pid::delayL, pid::delayR, pid::polR })
+        if (auto* p = apvts.getParameter (id)) p->setValueNotifyingHost (p->getDefaultValue());
+    for (int i = 0; i < pw::kParts; ++i)
+        if (auto* p = apvts.getParameter (pid::partPan (i))) p->setValueNotifyingHost (p->getDefaultValue());
+}
+
+void PanWidthProcessor::publishChallenge()
+{
+    hints.reset(); revealed = false;
+    resetTools();
+    { const juce::SpinLock::ScopedLockType sl (challengeLock); audioChallenge = challenge; }
+    ++challengeVersion;
 }
 
 void PanWidthProcessor::setMission (int idx)
 {
     uiState.setProperty ("mission", idx, nullptr);
     challenge = pw::makeChallenge (idx, challenge.seed);
-    hints.reset(); revealed = false;
-    { const juce::SpinLock::ScopedLockType sl (challengeLock); audioChallenge = challenge; }
-    ++challengeVersion;
+    publishChallenge();
 }
 
 void PanWidthProcessor::newChallenge()
 {
     challenge = pw::makeChallenge (challenge.mission, challenge.seed * 1103515245u + 12345u);
-    hints.reset(); revealed = false;
-    { const juce::SpinLock::ScopedLockType sl (challengeLock); audioChallenge = challenge; }
-    ++challengeVersion;
+    publishChallenge();
+}
+
+void PanWidthProcessor::retry()
+{
+    resetTools();
+    meterResetPending = true;
 }
 
 bool PanWidthProcessor::loadSample (const juce::File& f)
@@ -85,21 +106,28 @@ pw::StereoSettings PanWidthProcessor::userSettings() const
     pw::StereoSettings s;
     s.pan = apvts.getRawParameterValue (pid::pan)->load();
     s.width = apvts.getRawParameterValue (pid::width)->load() * 0.01f;
-    s.haasMs = apvts.getRawParameterValue (pid::haasMs)->load();
-    s.haasSide = (int) apvts.getRawParameterValue (pid::haasSide)->load();
+    s.delayL = apvts.getRawParameterValue (pid::delayL)->load();
+    s.delayR = apvts.getRawParameterValue (pid::delayR)->load();
     s.polR = apvts.getRawParameterValue (pid::polR)->load() > 0.5f;
     return s;
 }
 
 void PanWidthProcessor::resetMeters()
 {
-    refMeter.reset(); yourMeter.reset(); displayMeter.reset();
-    for (auto& m : stemRef) m.reset();
-    for (auto& m : stemYours) m.reset();
+    refMeter.reset(); probMeter.reset(); yourMeter.reset(); displayMeter.reset();
+    for (auto& m : partRef) m.reset();
+    for (auto& m : partYours) m.reset();
     lmProblem.reset(); lmYours.reset();
 }
 
-// Reference for the non-stem missions: Input, Sample, or the Demo stems in a fixed stereo arrangement.
+void PanWidthProcessor::copyScope (std::array<float, kScopeSize>& m, std::array<float, kScopeSize>& s) const
+{
+    const int p = scopePos.load();
+    for (int i = 0; i < kScopeSize; ++i) { const int k = (p + i) % kScopeSize; m[(size_t) i] = scopeM[(size_t) k]; s[(size_t) i] = scopeS[(size_t) k]; }
+}
+
+//==============================================================================
+// Reference for every mission except 1-2: the input, a sample, or the Demo arrangement in its standard positions.
 void PanWidthProcessor::renderSource (juce::AudioBuffer<float>& in, int n)
 {
     const int src = (int) apvts.getRawParameterValue (pid::source)->load();
@@ -110,55 +138,49 @@ void PanWidthProcessor::renderSource (juce::AudioBuffer<float>& in, int n)
         return;
     }
     if (src == 2) { samples.render (refBuf, 2, n); return; }
-    stems.setVariation ((int) apvts.getRawParameterValue (pid::demoVar)->load());
-    static const float bal[pw::kStems] { 0.0f, 0.0f, -0.35f, 0.35f };
-    float gl[pw::kStems], gr[pw::kStems];
-    for (int s = 0; s < pw::kStems; ++s) pw::balanceGains (bal[s], gl[s], gr[s]);
+    float gl[pw::kParts], gr[pw::kParts];
+    for (int p = 0; p < pw::kParts; ++p) pw::panGains (pw::standardPan (p), gl[p], gr[p]);
     float* L = refBuf.getWritePointer (0); float* R = refBuf.getWritePointer (1);
     for (int i = 0; i < n; ++i)
     {
-        float sl[4], srr[4]; stems.getSampleFrame (i, sl, srr);
         float l = 0, r = 0;
-        for (int s = 0; s < pw::kStems; ++s) { l += sl[s] * gl[s]; r += srr[s] * gr[s]; }
-        L[i] = 0.5f * l; R[i] = 0.5f * r;
+        for (int p = 0; p < pw::kPad; ++p) { const float x = arrangement.part (p, i); l += x * gl[p]; r += x * gr[p]; }
+        l += arrangement.padStereo (0, i) * 0.7071f; r += arrangement.padStereo (1, i) * 0.7071f;   // pad: wide stereo
+        L[i] = l; R[i] = r;
     }
-    stems.advance (n);
+    arrangement.advance (n);
 }
 
-// 1-2: each Demo stem summed to mono and panned (−3 dB law). Reference = hidden pans, Problem = all centre, Yours = your pans.
-void PanWidthProcessor::renderStems (int n, bool)
+// 1-2: each part panned (−3 dB law). Reference = hidden positions, Problem = everything centre, Yours = your knobs.
+void PanWidthProcessor::renderParts (int n)
 {
-    stems.setVariation ((int) apvts.getRawParameterValue (pid::demoVar)->load());
-    float rgl[pw::kStems], rgr[pw::kStems], ugl[pw::kStems], ugr[pw::kStems], cg, cg2;
+    float rgl[pw::kParts], rgr[pw::kParts], ugl[pw::kParts], ugr[pw::kParts], cg, cg2;
     pw::panGains (0.0f, cg, cg2);
-    for (int s = 0; s < pw::kStems; ++s)
+    for (int p = 0; p < pw::kParts; ++p)
     {
-        pw::panGains (liveChallenge.stemPan[(size_t) s], rgl[s], rgr[s]);
-        pw::panGains (apvts.getRawParameterValue (pid::stemPan (s))->load(), ugl[s], ugr[s]);
+        pw::panGains (liveChallenge.partPan[(size_t) p], rgl[p], rgr[p]);
+        pw::panGains (apvts.getRawParameterValue (pid::partPan (p))->load(), ugl[p], ugr[p]);
     }
     refBuf.clear(); probBuf.clear(); yourBuf.clear();
-    for (int s = 0; s < pw::kStems; ++s)
+    float* tl = partTmp.getWritePointer (0); float* tr = partTmp.getWritePointer (1);
+    for (int p = 0; p < pw::kParts; ++p)
     {
-        float* tl = stemTmp.getWritePointer (0); float* tr = stemTmp.getWritePointer (1);
-        // reference stem
-        for (int i = 0; i < n; ++i) { float sl[4], srr[4]; stems.getSampleFrame (i, sl, srr); const float x = 0.5f * (sl[s] + srr[s]) * 0.7f; tl[i] = x * rgl[s]; tr[i] = x * rgr[s]; }
-        stemRef[(size_t) s].process (tl, tr, n);
-        refBuf.addFrom (0, 0, stemTmp, 0, 0, n); refBuf.addFrom (1, 0, stemTmp, 1, 0, n);
-        // problem (centre) and yours
-        for (int i = 0; i < n; ++i) { float sl[4], srr[4]; stems.getSampleFrame (i, sl, srr); const float x = 0.5f * (sl[s] + srr[s]) * 0.7f;
-                                      probBuf.addSample (0, i, x * cg); probBuf.addSample (1, i, x * cg);
-                                      tl[i] = x * ugl[s]; tr[i] = x * ugr[s]; }
-        stemYours[(size_t) s].process (tl, tr, n);
-        yourBuf.addFrom (0, 0, stemTmp, 0, 0, n); yourBuf.addFrom (1, 0, stemTmp, 1, 0, n);
+        for (int i = 0; i < n; ++i) { const float x = arrangement.part (p, i); tl[i] = x * rgl[p]; tr[i] = x * rgr[p]; }
+        partRef[(size_t) p].process (tl, tr, n);
+        refBuf.addFrom (0, 0, partTmp, 0, 0, n); refBuf.addFrom (1, 0, partTmp, 1, 0, n);
+        for (int i = 0; i < n; ++i) { const float x = arrangement.part (p, i); probBuf.addSample (0, i, x * cg); probBuf.addSample (1, i, x * cg);
+                                      tl[i] = x * ugl[p]; tr[i] = x * ugr[p]; }
+        partYours[(size_t) p].process (tl, tr, n);
+        yourBuf.addFrom (0, 0, partTmp, 0, 0, n); yourBuf.addFrom (1, 0, partTmp, 1, 0, n);
     }
-    stems.advance (n);
+    arrangement.advance (n);
 }
 
 void PanWidthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
 {
     juce::ScopedNoDenormals nd;
     const int n = buffer.getNumSamples();
-    if (n > refBuf.getNumSamples()) { refBuf.setSize (2, n, false, false, true); probBuf.setSize (2, n, false, false, true); yourBuf.setSize (2, n, false, false, true); stemTmp.setSize (2, n, false, false, true); }
+    if (n > refBuf.getNumSamples()) { refBuf.setSize (2, n, false, false, true); probBuf.setSize (2, n, false, false, true); yourBuf.setSize (2, n, false, false, true); partTmp.setSize (2, n, false, false, true); }
 
     const int v = challengeVersion.load();
     if (v != appliedVersion)
@@ -168,19 +190,30 @@ void PanWidthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     }
     if (meterResetPending.exchange (false)) resetMeters();
 
-    const bool stemMission = pw::missionAt (liveChallenge.mission).stems;
-    if (stemMission) renderStems (n, true);
+    const int src = (int) apvts.getRawParameterValue (pid::source)->load();
+    const bool partMission = pw::missionAt (liveChallenge.mission).parts;
+    const bool internal = partMission || src != 0;   // Demo / Sample: follows the play button
+    if (restartSource.exchange (false)) { arrangement.restart(); samples.restart(); }
+    const bool play = playing.load();
+    if (internal && ! play && fade <= 0.0f)
+    {
+        buffer.clear();   // stopped: silence, the material and the meters wait
+        return;
+    }
+
+    if (partMission) renderParts (n);
     else
     {
         renderSource (buffer, n);
-        for (int c = 0; c < 2; ++c) { probBuf.copyFrom (c, 0, refBuf, c, 0, n); }
+        for (int c = 0; c < 2; ++c) probBuf.copyFrom (c, 0, refBuf, c, 0, n);
         problemTools.process (probBuf, n, liveChallenge.t);
         if (liveChallenge.twoStage) problemTools2.process (probBuf, n, liveChallenge.t2);
-        for (int c = 0; c < 2; ++c) { yourBuf.copyFrom (c, 0, probBuf, c, 0, n); }
+        for (int c = 0; c < 2; ++c) yourBuf.copyFrom (c, 0, probBuf, c, 0, n);
         userTools.process (yourBuf, n, userSettings());
     }
 
     refMeter.process (refBuf.getReadPointer (0), refBuf.getReadPointer (1), n);
+    probMeter.process (probBuf.getReadPointer (0), probBuf.getReadPointer (1), n);
     yourMeter.process (yourBuf.getReadPointer (0), yourBuf.getReadPointer (1), n);
     lmProblem.measure (refBuf, probBuf, 2, n);
     lmYours.measure (refBuf, yourBuf, 2, n);
@@ -191,17 +224,24 @@ void PanWidthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     const int mon = (int) apvts.getRawParameterValue (pid::monitor)->load();
     const auto& sel = mon == 0 ? refBuf : (mon == 1 ? probBuf : yourBuf);
     for (int c = 0; c < buffer.getNumChannels(); ++c) buffer.copyFrom (c, 0, sel, std::min (c, 1), 0, n);
-    if (buffer.getNumChannels() >= 2)
+    if (buffer.getNumChannels() < 2) return;
+
+    float* L = buffer.getWritePointer (0); float* R = buffer.getWritePointer (1);
+    if (internal)   // 20 ms fade in / out
     {
-        displayMeter.process (buffer.getReadPointer (0), buffer.getReadPointer (1), n);
-        if (apvts.getRawParameterValue (pid::monoChk)->load() > 0.5f)
-        {
-            float* L = buffer.getWritePointer (0); float* R = buffer.getWritePointer (1);
-            for (int i = 0; i < n; ++i) { const float m = 0.5f * (L[i] + R[i]); L[i] = R[i] = m; }
-        }
+        const float step = 1.0f / (float) (0.02 * sr), target = play ? 1.0f : 0.0f;
+        for (int i = 0; i < n; ++i) { fade = fade < target ? std::min (target, fade + step) : std::max (target, fade - step); L[i] *= fade; R[i] *= fade; }
     }
+    displayMeter.process (L, R, n);
+    if (apvts.getRawParameterValue (pid::monoChk)->load() > 0.5f)
+        for (int i = 0; i < n; ++i) { const float m = 0.5f * (L[i] + R[i]); L[i] = R[i] = m; }
+
+    int sp = scopePos.load();
+    for (int i = 0; i < n; i += 2) { scopeM[(size_t) sp] = 0.5f * (L[i] + R[i]); scopeS[(size_t) sp] = 0.5f * (L[i] - R[i]); sp = (sp + 1) % kScopeSize; }
+    scopePos.store (sp);
 }
 
+//==============================================================================
 jpk::lab::ScoreResult PanWidthProcessor::currentScore() const
 {
     using jpk::lab::Criterion; using T = jpk::lab::Text;
@@ -209,7 +249,7 @@ jpk::lab::ScoreResult PanWidthProcessor::currentScore() const
     std::vector<Criterion> c;
     const auto ref = refMeter.read(), you = yourMeter.read();
     auto add = [&] (T name, const char* unit, float r, float y, float tol) { c.push_back ({ name, unit, r, y, tol * k }); };
-    const T nBal { "左右バランス", "L/R balance" }, nWid { "幅 S/M", "Width S/M" }, nCor { "相関", "Correlation" }, nDrop { "モノ化時の低下", "Mono drop" };
+    const T nBal { "左右バランス", "L/R balance" }, nWid { "広がり（S/M）", "Width (S/M)" }, nCor { "相関", "Correlation" }, nDrop { "モノ化時の低下", "Mono drop" };
     switch (challenge.goal)
     {
         case pw::Goal::Balance:   add (nBal, "dB", ref.balanceDb, you.balanceDb, 1.0f); break;
@@ -217,16 +257,18 @@ jpk::lab::ScoreResult PanWidthProcessor::currentScore() const
         case pw::Goal::WidthMono: add (nWid, "dB", ref.widthDb, you.widthDb, 1.5f); add (nCor, "", ref.correlation, you.correlation, 0.10f); add (nDrop, "dB", ref.monoDropDb, you.monoDropDb, 1.0f); break;
         case pw::Goal::MonoFix:   add (nCor, "", ref.correlation, you.correlation, 0.10f); add (nDrop, "dB", ref.monoDropDb, you.monoDropDb, 1.0f); break;
         case pw::Goal::MonoKeepWidth: add (nDrop, "dB", ref.monoDropDb, you.monoDropDb, 1.0f); add (nWid, "dB", ref.widthDb, you.widthDb, 2.0f); break;
-        case pw::Goal::StemPan:
+        case pw::Goal::PartPan:
         {
-            // compare as is and mirrored (drummer's vs audience view); keep the better
+            // compare as is and mirrored (drummer's vs audience view); keep the better.
+            // Centre parts: tolerance 0.08 (they should be centre); panned parts 0.15 (× level).
             std::vector<Criterion> direct, mirror;
-            for (int s = 0; s < pw::kStems; ++s)
+            for (int p = 0; p < pw::kParts; ++p)
             {
-                const T nm { pw::stemName (s, true), pw::stemName (s, false) };
-                const float r = stemRef[(size_t) s].read().position, y = stemYours[(size_t) s].read().position;
-                direct.push_back ({ nm, "", r, y, 0.15f * k });
-                mirror.push_back ({ nm, "", -r, y, 0.15f * k });
+                const T nm { pw::partName (p, true), pw::partName (p, false) };
+                const float r = partRef[(size_t) p].read().position, y = partYours[(size_t) p].read().position;
+                const float tol = (pw::isCentrePart (p) ? 0.08f : 0.15f) * k;
+                direct.push_back ({ nm, "", r, y, tol });
+                mirror.push_back ({ nm, "", -r, y, tol });
             }
             auto a = jpk::lab::ScoreResult::from (direct, ref.valid), b = jpk::lab::ScoreResult::from (mirror, ref.valid);
             return b.score > a.score ? b : a;
@@ -261,5 +303,4 @@ void PanWidthProcessor::setStateInformation (const void* data, int size)
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new PanWidthProcessor(); }
-
 juce::AudioProcessorEditor* PanWidthProcessor::createEditor() { return new PanWidthEditor (*this); }

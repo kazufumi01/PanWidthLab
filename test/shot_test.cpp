@@ -15,13 +15,17 @@ int main (int argc, char** argv)
     juce::ScopedJuceInitialiser_GUI init;
     const juce::File dir (juce::File::getCurrentWorkingDirectory().getChildFile (argc > 1 ? argv[1] : "shots"));
     dir.createDirectory();
+    // the test must not touch the real progress in the shared JPK settings file
+    auto& prefs = ZoomPrefs::file();
+    const auto savedPassed = prefs.getValue ("PanWidthLab.passed"), savedHints = prefs.getValue ("PanWidthLab.hints");
     PanWidthProcessor p;
     p.setPlayConfigDetails (2, 2, 48000.0, 512);
     p.prepareToPlay (48000.0, 512);
     auto set = [&] (const juce::String& id, float v) { auto* q = p.apvts.getParameter (id); q->setValueNotifyingHost (q->convertTo0to1 (v)); };
-    auto neutral = [&] { set (pid::pan, 0); set (pid::width, 100); set (pid::haasMs, 0); set (pid::haasSide, 1); set (pid::polR, 0); for (int i = 0; i < pw::kStems; ++i) set (pid::stemPan (i), 0); };
+    auto neutral = [&] { set (pid::pan, 0); set (pid::width, 100); set (pid::delayL, 0); set (pid::delayR, 0); set (pid::polR, 0); for (int i = 0; i < pw::kParts; ++i) set (pid::partPan (i), 0); };
     set (pid::source, 1);
     p.setLevel (2);   // advanced tolerances
+    p.setPlaying (true);
     int fails = 0;
     for (int mi = 0; mi < pw::numMissions(); ++mi)
     {
@@ -40,9 +44,9 @@ int main (int argc, char** argv)
                 case pw::Prob::Narrow:
                 case pw::Prob::Wide:     set (pid::width, 100.0f / c.t.width); break;
                 case pw::Prob::Polarity: set (pid::polR, 1); set (pid::width, 100.0f * c.t.width); break;
-                case pw::Prob::Haas:     set (pid::haasMs, c.t.haasMs); set (pid::haasSide, 1 - c.t.haasSide); break;
-                case pw::Prob::HaasWide: set (pid::haasMs, c.t2.haasMs); set (pid::haasSide, 1 - c.t2.haasSide); set (pid::width, 100.0f / c.t.width); break;
-                case pw::Prob::StemPans: for (int i = 0; i < pw::kStems; ++i) set (pid::stemPan (i), (k == 3 ? -1.0f : 1.0f) * c.stemPan[(size_t) i]); break;
+                case pw::Prob::Haas:     set (pid::delayL, c.t.delayR); set (pid::delayR, c.t.delayL); break;
+                case pw::Prob::HaasWide: set (pid::delayL, c.t2.delayR); set (pid::delayR, c.t2.delayL); set (pid::width, 100.0f / c.t.width); break;
+                case pw::Prob::PartPans: for (int i = 0; i < pw::kParts; ++i) set (pid::partPan (i), (k == 3 ? -1.0f : 1.0f) * c.partPan[(size_t) i]); break;
                 default: break;
             }
             run (p, 15.0);   // 3 s scoring window: let the previous state decay (e^-5)
@@ -65,14 +69,32 @@ int main (int argc, char** argv)
         std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
         ed->setSize (PanWidthView::kW, PanWidthView::kH);
         juce::Image img;
-        for (int k = 0; k < 3; ++k) { run (p, 0.2); juce::MessageManager::getInstance()->runDispatchLoopUntil (120); img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f); }
+        for (int k = 0; k < 3; ++k) { run (p, 0.2); if (auto* pe = dynamic_cast<PanWidthEditor*> (ed.get())) pe->getView().tickForSnapshot(); img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f); }
         juce::File f = dir.getChildFile (name + ".png"); f.deleteFile();
         juce::FileOutputStream os (f); juce::PNGImageFormat png; png.writeImageToStream (img, os);
     };
-    shot (0, 2, false, 0, "m11_beginner_hints");
-    shot (1, 1, false, 1, "m12_stems");
+    // stopped at start: silence
+    {
+        PanWidthProcessor q; q.setPlayConfigDetails (2, 2, 48000.0, 512); q.prepareToPlay (48000.0, 512);
+        juce::AudioBuffer<float> buf (2, 512); juce::MidiBuffer midi; buf.clear(); q.processBlock (buf, midi);
+        const bool silent = buf.getMagnitude (0, 512) == 0.0f;
+        std::printf ("%s starts stopped (silent): %d\n", silent ? "OK" : "NG", (int) silent); if (! silent) ++fails;
+    }
+    // tools go back to the start when the problem changes
+    {
+        p.setMission (2); set (pid::width, 170); set (pid::delayR, 12); p.newChallenge();
+        const bool back = std::abs (p.apvts.getRawParameterValue (pid::width)->load() - 100.0f) < 0.01f && p.apvts.getRawParameterValue (pid::delayR)->load() < 0.01f;
+        std::printf ("%s tools reset on new problem: %d\n", back ? "OK" : "NG", (int) back); if (! back) ++fails;
+    }
+    shot (0, 1, false, 0, "m11_beginner_hints");
+    shot (1, 1, false, 1, "m12_parts");
+    shot (2, 0, false, 0, "m21_beginner");
     shot (4, 0, false, 2, "m31_advanced_hidden");
-    shot (4, 3, true, 2, "m31_advanced_reveal");
+    shot (4, 2, true, 2, "m31_advanced_reveal");
+    prefs.setValue ("PanWidthLab.passed", savedPassed); prefs.setValue ("PanWidthLab.hints", savedHints);
+    if (savedPassed.isEmpty()) prefs.removeValue ("PanWidthLab.passed");
+    if (savedHints.isEmpty()) prefs.removeValue ("PanWidthLab.hints");
+    prefs.saveIfNeeded();
     std::printf ("fails=%d\n", fails);
     return fails == 0 ? 0 : 1;
 }

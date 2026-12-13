@@ -3,7 +3,7 @@ set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "")
 if(APPLE)
   set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "")
 endif()
-project(PanWidthLab VERSION 0.1.0)
+project(PanWidthLab VERSION 0.1.1)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
@@ -30,7 +30,7 @@ juce_add_plugin(PanWidthLab
   PLUGIN_MANUFACTURER_CODE Jpkl
   PLUGIN_CODE Pwl1
   FORMATS ${PWL_FORMATS}
-  PRODUCT_NAME "Pan and Width Lab by Johan Plus Kei v0.1.0"
+  PRODUCT_NAME "Pan and Width Lab by Johan Plus Kei v0.1.1"
   BUNDLE_ID com.jpk.panwidthlab
   IS_SYNTH FALSE
   NEEDS_MIDI_INPUT FALSE

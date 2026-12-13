@@ -3,7 +3,6 @@
 #include "PanDSP.h"
 #include "StereoMeter.h"
 #include "LevelMatch.h"
-#include "StemSynth.h"
 #include "SampleSource.h"
 #include "LabMission.h"
 
@@ -11,15 +10,14 @@ namespace pid
 {
 static const char* monitor  = "monitor";   // 0 Reference, 1 Problem, 2 Yours
 static const char* source   = "source";    // 0 Input, 1 Demo, 2 Sample
-static const char* demoVar  = "demoVar";
 static const char* pan      = "pan";
 static const char* width    = "width";     // %
-static const char* haasMs   = "haasMs";
-static const char* haasSide = "haasSide";  // 0 L, 1 R
+static const char* delayL   = "delayL";    // ms
+static const char* delayR   = "delayR";    // ms
 static const char* polR     = "polR";
 static const char* monoChk  = "monoChk";
 static const char* matchLvl = "matchLvl";
-inline juce::String stemPan (int i) { return "stemPan" + juce::String (i + 1); }
+inline juce::String partPan (int i) { return "partPan" + juce::String (i + 1); }
 }
 
 class PanWidthProcessor : public juce::AudioProcessor
@@ -50,22 +48,31 @@ public:
     juce::AudioProcessorValueTreeState apvts;
     juce::ValueTree uiState { "UI" };
 
-    // missions (message thread)
+    // missions (message thread). Changing the mission or the problem puts your tools back to their start values.
     int getMission() const { return challenge.mission; }
     void setMission (int idx);
     void newChallenge();
+    void retry();                         // same problem, tools back to the start
     const pw::Challenge& getChallenge() const { return challenge; }
     jpk::lab::ScoreResult currentScore() const;
     jpk::lab::Progress& getProgress() { return progress; }
-    jpk::lab::HintLadder hints;
+    jpk::lab::HintLadder hints;           // here: 2 steps on request (the first move is always shown)
     bool revealed = false;
 
     // meters (message thread)
     jpk::StereoReading displayReading() const { return displayMeter.read(); }
     jpk::StereoReading refReading() const { return refMeter.read(); }
+    jpk::StereoReading problemReading() const { return probMeter.read(); }
     jpk::StereoReading yourReading() const { return yourMeter.read(); }
+    float partPosition (int part, bool reference) const { return (reference ? partRef : partYours)[(size_t) part].read().position; }
+    /** Recent (M, S) points of what you hear, for the stereo field display. */
+    static constexpr int kScopeSize = 1024;
+    void copyScope (std::array<float, kScopeSize>& m, std::array<float, kScopeSize>& s) const;
 
-    // settings
+    // transport for Demo / Sample: starts stopped; play/stop fade in and out over 20 ms
+    bool isPlaying() const { return playing.load(); }
+    void setPlaying (bool p) { if (p && ! playing.load()) restartSource = true; playing = p; }
+
     bool isJapanese() const { return (bool) uiState.getProperty ("ja", true); }
     void setJapanese (bool ja) { uiState.setProperty ("ja", ja, nullptr); }
     int getLevel() const { return jpk::lab::clampLevel ((int) uiState.getProperty ("level", 0)); }
@@ -76,8 +83,10 @@ public:
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
+    void resetTools();
+    void publishChallenge();
     void renderSource (juce::AudioBuffer<float>& in, int n);
-    void renderStems (int n, bool stemMission);
+    void renderParts (int n);
     pw::StereoSettings userSettings() const;
     void resetMeters();
 
@@ -85,19 +94,23 @@ private:
     pw::Challenge challenge;
     std::atomic<int> challengeVersion { 0 };
     int appliedVersion = -1;
-    pw::Challenge audioChallenge;   // copy used on the audio thread (swapped under the lock)
+    pw::Challenge audioChallenge;   // handed to the audio thread under the lock
     juce::SpinLock challengeLock;
     pw::Challenge liveChallenge;    // audio thread only
 
     pw::StereoTools problemTools, problemTools2, userTools;
-    jpk::StereoMeter displayMeter, refMeter, yourMeter;
-    std::array<jpk::StereoMeter, pw::kStems> stemRef, stemYours;   // 1-2
+    jpk::StereoMeter displayMeter, refMeter, probMeter, yourMeter;
+    std::array<jpk::StereoMeter, pw::kParts> partRef, partYours;   // 1-2
     jpk::LevelMatch lmProblem, lmYours;
-    StemSynth stems;
+    pw::Arrangement arrangement;
     jpk::SampleSource samples;
-    juce::AudioBuffer<float> refBuf, probBuf, yourBuf, stemTmp;
+    juce::AudioBuffer<float> refBuf, probBuf, yourBuf, partTmp;
     jpk::lab::Progress progress { uiState, "PanWidthLab" };
-    std::atomic<bool> meterResetPending { false };
+    std::atomic<bool> meterResetPending { false }, playing { false }, restartSource { false };
+    float fade = 0.0f;
+
+    std::array<float, kScopeSize> scopeM {}, scopeS {};
+    std::atomic<int> scopePos { 0 };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PanWidthProcessor)
 };
