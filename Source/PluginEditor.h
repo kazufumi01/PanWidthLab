@@ -21,6 +21,7 @@ const juce::Colour kGold    (0xffe8c15a);
 const juce::Colour kHint    (0xff9fd8ff);
 
 constexpr float kTextScale = 1.20f;   // same as Cleanup Lab
+constexpr int kBrandW = 330;          // header title "Mix Study Note 065 ..." + byline (same as Cleanup)
 inline juce::Font uiFont (float s, bool bold = false)
 {
    #if JUCE_MAC
@@ -113,7 +114,7 @@ private:
     using CA = juce::AudioProcessorValueTreeState::ComboBoxAttachment;
 
     juce::ComboBox missionBox, levelBox, sourceBox, sampleBox;
-    juce::TextButton retryBtn, newBtn, nextBtn, revealBtn, langBtn, hintBtn, playBtn, matchBtn, judgeBtn;
+    juce::TextButton prevBtn, retryBtn, newBtn, nextBtn, revealBtn, langBtn, hintBtn, playBtn, matchBtn, judgeBtn;
     juce::ToggleButton liveBtn;
     std::array<juce::TextButton, pw::kParts> soloBtns;
     std::array<juce::TextButton, 4> monBtns;   // Reference, Problem, Yours, Mono

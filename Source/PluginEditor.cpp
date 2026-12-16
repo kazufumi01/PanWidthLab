@@ -316,6 +316,7 @@ PanWidthView::PanWidthView (PanWidthProcessor& p) : proc (p), field (p)
     levelBox.onChange = [this] { proc.setLevel (levelBox.getSelectedId() - 1); refreshTexts(); };
     retryBtn.onClick = [this] { proc.retry(); };
     newBtn.onClick   = [this] { proc.newChallenge(); refreshTexts(); };
+    prevBtn.onClick  = [this] { if (proc.getMission() > 0) { proc.setMission (proc.getMission() - 1); refreshTexts(); } };
     nextBtn.onClick  = [this] { proc.setMission ((proc.getMission() + 1) % pw::numMissions()); refreshTexts(); };
     revealBtn.setClickingTogglesState (true);
     revealBtn.onClick = [this] { proc.revealed = revealBtn.getToggleState(); refreshTexts(); };
@@ -325,7 +326,7 @@ PanWidthView::PanWidthView (PanWidthProcessor& p) : proc (p), field (p)
         if (proc.hints.opened < 2) proc.getProgress().noteHints (pw::missionAt (proc.getMission()).code, proc.hints.openNext());
         refreshTexts();
     };
-    for (auto* b : { &retryBtn, &newBtn, &nextBtn, &revealBtn, &langBtn, &hintBtn }) { b->setWantsKeyboardFocus (false); addAndMakeVisible (b); }
+    for (auto* b : { &prevBtn, &retryBtn, &newBtn, &nextBtn, &revealBtn, &langBtn, &hintBtn }) { b->setWantsKeyboardFocus (false); addAndMakeVisible (b); }
     lastHash = toolsHash();
     judgeBtn.setWantsKeyboardFocus (false);
     judgeBtn.onClick = [this] { judge(); };
@@ -444,6 +445,9 @@ void PanWidthView::refreshTexts()
     retryBtn.setTooltip (tr ("同じ課題のまま、道具を最初の値に戻す", "Same problem, tools back to their start values"));
     newBtn.setButtonText (tr ("別の課題", "New problem"));
     nextBtn.setButtonText (tr ("次へ ▶", "Next ▶"));
+    prevBtn.setButtonText (tr ("◀ 戻る", "◀ Prev"));
+    prevBtn.setTooltip (tr ("前のレッスンに戻る", "Back to the previous lesson"));
+    prevBtn.setEnabled (proc.getMission() > 0);
     revealBtn.setButtonText (tr ("答え合わせ", "Reveal"));
     revealBtn.setToggleState (proc.revealed, juce::dontSendNotification);
     langBtn.setButtonText (j ? "EN" : u8 ("日本語"));
@@ -557,9 +561,9 @@ void PanWidthView::paintHeader (juce::Graphics& g)
     g.fillEllipse (mark.getX() + 3.0f, mark.getCentreY() - 2.0f, 4.0f, 4.0f);
     g.fillEllipse (mark.getCentreX() - 2.5f, mark.getCentreY() - 2.5f, 5.0f, 5.0f);
     g.fillEllipse (mark.getRight() - 7.0f, mark.getCentreY() - 2.0f, 4.0f, 4.0f);
-    auto brand = h.removeFromLeft (238);
-    g.setColour (kText); g.setFont (uiFont (16.0f, true));
-    g.drawText ("PAN & WIDTH LAB", brand.removeFromTop (21), juce::Justification::centredLeft);
+    auto brand = h.removeFromLeft (kBrandW);
+    g.setColour (kText); g.setFont (uiFont (14.0f, true));
+    g.drawFittedText ("Mix Study Note 065 Pan & Width", brand.removeFromTop (21), juce::Justification::centredLeft, 1, 0.85f);
     g.setColour (kMuted); g.setFont (uiFont (9.5f));
     g.drawText ("by Johan Plus Kei   /   v" JucePlugin_VersionString, brand, juce::Justification::centredLeft);
 }
@@ -762,7 +766,7 @@ void PanWidthView::paintResult (juce::Graphics& g, juce::Rectangle<int> area)
     g.setColour (kGold); g.setFont (uiFont (12.0f, true));
     g.drawText (tr ("判定", "RESULT"), head, juce::Justification::centredLeft);
     const bool live = proc.isLiveScore();
-    if (! live) r.removeFromTop (44);   // the Judge button
+    r.removeFromTop (44);   // the Judge / Reveal buttons
     if (! live && proc.judgePendingAt > 0.0)
     {
         g.setColour (kGold); g.setFont (uiFont (11.0f, true));
@@ -850,16 +854,16 @@ void PanWidthView::resized()
     headerArea = all.removeFromTop (50);
     {
         auto h = headerArea.reduced (10, 9);
-        h.removeFromLeft (276);
+        h.removeFromLeft (28 + kBrandW + 10);   // mark + title / byline + version
         langBtn.setBounds (h.removeFromRight (44));
         h.removeFromRight (6);
         zoom.setBounds (h.removeFromRight (62));
         h.removeFromRight (12);
-        revealBtn.setBounds (h.removeFromRight (100)); h.removeFromRight (6);
         nextBtn.setBounds (h.removeFromRight (82)); h.removeFromRight (6);
         newBtn.setBounds (h.removeFromRight (96)); h.removeFromRight (6);
         retryBtn.setBounds (h.removeFromRight (90)); h.removeFromRight (6);
         levelBox.setBounds (h.removeFromRight (96)); h.removeFromRight (6);
+        prevBtn.setBounds (h.removeFromLeft (78)); h.removeFromLeft (6);   // left of the lesson selector (same as Cleanup)
         missionBox.setBounds (h.removeFromLeft (std::min (h.getWidth(), 420)));
     }
     all.removeFromTop (10);
@@ -874,7 +878,10 @@ void PanWidthView::resized()
         auto rr = resultArea.reduced (14, 10);
         auto head = rr.removeFromTop (24);
         liveBtn.setBounds (head.removeFromRight (150));
-        judgeBtn.setBounds (rr.removeFromTop (40).reduced (0, 4));
+        auto row = rr.removeFromTop (40).reduced (0, 4);   // [判定する] [答え合わせ] side by side
+        judgeBtn.setBounds (row.removeFromLeft ((row.getWidth() - 8) / 2));
+        row.removeFromLeft (8);
+        revealBtn.setBounds (row);
     }
     toolsArea = all.removeFromBottom (210);
     all.removeFromBottom (12);

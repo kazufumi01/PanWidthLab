@@ -1,16 +1,33 @@
 # HANDOFF — 作業の現在地（Pan & Width Lab）
 
 ## 現在地（手動/AI更新欄）
-- 最終更新：2026-12-13（Claude）
-- バージョン：0.1.1（ユーザーの試用フィードバック7項目に対応）／jpk-lab-core 0.1.3
+- 2026-12-16 追記（Claude：0.1.4）：「答え合わせ」ボタンをヘッダーから判定窓の［判定する］の右横へ移動（判定窓幅330pxを半分ずつ。「点数を常に表示」時も同じ位置）。画面：`docs/after_0.1.4_*.png`
+- 2026-12-16 追記（Claude：0.1.3）：レッスン選択欄の左に「◀ 戻る / ◀ Prev」ボタンを追加（先頭では無効。Cleanup と同じ位置・幅）。DAW表示名を `MSN065 Pan&Width`（PLUGIN_NAME。バンドル名は `MSN065 Pan and Width`）、UI タイトルを `Mix Study Note 065 Pan & Width` に変更（信号の流れ優先で Balance・Pan を後ろへ。当初 010 → 065）（PLUGIN_CODE・BUNDLE_ID は不変）。画面：`docs/after_0.1.3_m21_prev_button.png`。DAW 実機は未確認
+- 最終更新：2026-12-15（Antigravity：DAW実機確認完了を記録）
+- バージョン：0.1.2（ゴニオL/R修正、1-2ソロ・参照メモ行、課題パン幅拡大、Judgeモード等）／jpk-lab-core 0.1.3
 - ビルド：Mac（Intel、`./build.sh --native`）成功・auval 合格・プラグインフォルダに導入済み（旧 0.1.0 はゴミ箱へ）。universal は未実施
 - 自動テスト：`test/run.sh` 30件合格（7ミッション×4課題で「正解で合格・未操作で不合格」、起動時は無音、課題切替で道具が初期値）。テストは共有設定ファイルの進捗を書き換えない（実行前後で保存・復元）
 - 2026-12-13：テストで書き込まれていた PanWidthLab.passed／.hints を共有設定ファイルから削除（旧値 passed=1-1,1-2,2-1,2-2,3-1,3-2,9-1／hints=3-1:1）
 - 画面：docs/before_0.1.0_*.png（変更前）、docs/after_0.1.1_*.png（変更後）
-- 実機（耳での確認）：未確認。Windows：未確認
+- 実機（耳での確認）：DAW実機確認完了（2026-12-15）。Windows：実機未検証
 - 次にやること：
-  1. Ableton で再試用：1-2 の定石、2-1 の差が聞こえるか、ディレイのノブ、再生／停止
-  2. LabLookAndFeel と描画ヘルパー（パネル・ピル・見出し）を jpk-lab-core へ移す（Cleanup と2重になっている）
-  3. 9-1 自由練習の基準、許容値の調整（実機の感想を受けて）
-  4. 製品名の決定、UI_HANDOFF.md（GPT へ）
+  1. LabLookAndFeel と描画ヘルパー（パネル・ピル・見出し）を jpk-lab-core へ移す（Cleanup と2重になっている）
+  2. 必要に応じて 9-1 自由練習の基準・許容値の微調整
+  3. 正式な製品名の決定、Universal ビルド・配布準備
 - 注意：monoChk は読み込み時に必ずオフ。採点窓 3 秒
+
+## 作業ログ（自動スナップショット・直近3件保持）
+<!-- AUTO-SNAPSHOT-START -->
+### スナップショット 2026-12-15 19:25
+- CMake VERSION: `0.1.2`
+- ブランチ: `main`
+- 未コミット変更:
+  - `?? .claude/`
+  - `?? .github/`
+  - `?? CLAUDE.md`
+  - `?? handoff-in.prompt.md`
+- 直近コミット（5件）:
+  - ceb838c 12-13 23:29 0.1.2: goniometer L/R fix, 1-2 solo and reference memo row, wider problem pans, Judge (game) mode with optional live score
+  - 932e102 12-13 22:28 Pan & Width Lab 0.1.1: Lab series UI, 8-part demo arrangement, panning-basics 1-2, play/stop with fades, tools reset per problem, L/R channel delays
+  - 5c10a5f 12-13 16:59 Pan & Width Lab 0.1.0: prototype (missions 1-1..9-1, result scoring, jpk-lab-core 0.1.3)
+<!-- AUTO-SNAPSHOT-END -->
