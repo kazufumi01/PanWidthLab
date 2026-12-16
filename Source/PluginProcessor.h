@@ -5,6 +5,7 @@
 #include "LevelMatch.h"
 #include "SampleSource.h"
 #include "LabMission.h"
+#include "MyMix.h"
 
 namespace pid
 {
@@ -47,6 +48,17 @@ public:
 
     juce::AudioProcessorValueTreeState apvts;
     juce::ValueTree uiState { "UI" };
+
+    // ---- My Mix / Lessons (see jpk-lab-core MyMix.h). My Mix = a real processor on your own track: no problem, no judging.
+    jpk::lab::Mode getMode() const { return modeA.load() == 0 ? jpk::lab::Mode::MyMix : jpk::lab::Mode::Lessons; }
+    bool isMyMix() const { return modeA.load() == 0; }
+    bool partsActive() const { return ! isMyMix() && pw::missionAt (challenge.mission).parts; }   // 1-2 only exists in Lessons
+    void setMode (jpk::lab::Mode m);                 // Lessons: your tool values are kept and come back with My Mix
+    int getRole() const { return (int) uiState.getProperty ("role", 0); }
+    void setRole (int r) { uiState.setProperty ("role", juce::jlimit (0, jpk::lab::kNumRoles - 1, r), nullptr); }
+    std::vector<jpk::lab::GuideItem> guideItems() const;   // message thread
+    std::atomic<bool> compareHeld { false };          // My Mix: hold = hear the input (level matched)
+    jpk::StereoReading myInReading() const { return refMeter.read(); }
 
     // missions (message thread). Changing the mission or the problem puts your tools back to their start values.
     int getMission() const { return challenge.mission; }
@@ -102,6 +114,9 @@ private:
     void renderParts (int n);
     pw::StereoSettings userSettings() const;
     void resetMeters();
+    void renderMyMix (juce::AudioBuffer<float>& io, int n);
+    bool toolsNeutral() const;
+    std::atomic<int> modeA { 0 };
 
     double sr = 48000.0;
     pw::Challenge challenge;

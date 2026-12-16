@@ -4,7 +4,7 @@
 
 ## 概要
 - 製品名：Pan & Width Lab by Johan Plus Kei（仮称。名称は後で変更可）
-- フォルダ `PanWidthLab` / ver 0.1.2 / PLUGIN_CODE `Pwl1` / BUNDLE_ID `com.jpk.panwidthlab`
+- フォルダ `PanWidthLab` / ver 0.1.5 / PLUGIN_CODE `Pwl1` / BUNDLE_ID `com.jpk.panwidthlab`
 - 種別：MIX練習 Lab（Stage 03 Static Balance & Pan の後半）。AU / VST3 / Standalone
 - 一行で：パン・幅（M/S）・Haas・モノ互換を、お手本を聴いて再現するミッションで身につける。
 - 共通コア：jpk-lab-core 0.1.3（StereoMeter＝相関計、LabMission＝ミッション／ヒント／採点／進捗）
@@ -86,3 +86,13 @@
 - 製品名（仮称のまま）
 - 1-2 を素材フォルダの実ステム（複数ファイル）でもできるようにするか
 - Hub 連携（Mix Balance Lab と同じ DAW 内で複数トラックのパンをまとめて採点）は次段階
+
+## モード：自分の曲／練習（v0.1.5〜、全 MSN 共通仕様）
+- ヘッダーに「自分の曲｜練習」の切替。DAW では新規挿入も、保存セッションの開き直しも「自分の曲」で開く。Standalone は「練習」。共有設定ファイルの `MSN.openInLessons` を true にすると DAW でも練習で開く（授業用）。
+- 自分の曲＝DAW 入力にそのままかかる実プロセス。課題・判定・点数・Demo／Sample・1-2 はない。入力は DAW に固定。初期値（Pan 0・Width 100%・ディレイ 0・Ø R オフ）では出力＝入力（ビット単位）。
+- 道具：Pan・Width・L／R ディレイ・Ø R（練習と同じ処理）。TRACK ROLE（未設定／Kick／Snare／Hi-Hat／Bass／Vocal／Inst／Bus／Mix、インスタンスごと・state 保存）。
+- ヘッダー［押して処理前を聴く］：押している間だけ入力を出す。音量は jpk::LevelMatch で出力にそろえる（音量をそろえるがオンのとき）。
+- メーター：相関バー（出力）、入力／出力の表（相関・左右バランス・広がり S/M・モノ化時の低下、3 秒平均）、ゴニオメーター。
+- ガイドランプ（目安・点数なし）：相関 <0 赤／<0.2 黄、モノ化時の低下 <−6 赤／<−3.5 黄、左右バランス |B|>3 赤／>1.5 黄、広がり S/M は値のみ、ROLE が Kick／Snare／Bass／Vocal で |Pan|≥0.15 のとき「中央が定石」黄。黄・赤は右下の GUIDE に理由を 1 行で出す。数値は仮。
+- 練習へ入るとき：Pan・Width・ディレイ・Ø R を state に退避（文字列プロパティ mySnapshot）し、課題ごとに初期値へ戻す。自分の曲へ戻ると書き戻す。練習中に保存しても退避値ごと保存され、開き直すと自分の曲＋元の値で開く。練習中のオートメーション書き込みの遮断はしない（未実装）。
+- 自分の曲では進捗（合格 ✓）を更新しない。mode は state の UI ツリーに保存（パラメーターではない）。

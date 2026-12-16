@@ -12,6 +12,8 @@ Practise pan, stereo width (M/S), Haas delay, polarity and mono compatibility by
 - 対応する Study Note / Study notes: 初級 3 バランス・中級 8 ステレオと位相 / Basic 3 & Intermediate 8
 - 使い方：ミッションを選び、［お手本］［課題］を聴き比べて道具で直し、［判定する］。［答え合わせ］で隠れていた問題が分かります。［◀ 戻る］［次へ ▶］でレッスンを移動。
   Pick a mission, compare Reference and Problem, fix it, press **Judge**. **Reveal** shows the hidden problem. **◀ Prev / Next ▶** move between lessons.
+- **自分の曲 / My Mix**（0.1.5〜、DAW の既定）：自分のトラックに挿して Pan・Width・L/R ディレイ・極性をそのまま使えます。相関・モノ化時の低下・左右バランスを目安ランプ（点数なし）で知らせます。［練習］に切り替えるとミッションに戻ります。
+  **My Mix** (0.1.5+, default in a DAW): use Pan, Width, L/R delay and polarity on your own track, with guide lights for correlation, mono drop and balance (no score). Switch to **Lessons** for the missions.
 - ダウンロード / Download: [Releases](https://github.com/kazufumi01/PanWidthLab/releases/latest)
   - Mac（macOS 11+、AU / VST3 / Standalone）：`*-mac.pkg` インストーラー、または `*-mac.zip`（手動。zip 内の HOW_TO_INSTALL.txt を参照）
     Mac: `*-mac.pkg` installer, or `*-mac.zip` for manual install (see HOW_TO_INSTALL.txt).

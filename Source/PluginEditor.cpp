@@ -139,7 +139,7 @@ void StereoFieldView::update() { proc.copyScope (m, s); repaint(); }
 
 int StereoFieldView::hitMemo (juce::Point<float> pt) const
 {
-    if (! pw::missionAt (proc.getMission()).parts) return -1;
+    if (! proc.partsActive()) return -1;
     for (int p = pw::kParts - 1; p >= 0; --p) if (memoRects[(size_t) p].expanded (2.0f).contains (pt)) return p;
     return -1;
 }
@@ -169,8 +169,8 @@ void StereoFieldView::paint (juce::Graphics& g)
     auto r = getLocalBounds().toFloat();
     g.setColour (kBg.brighter (0.03f)); g.fillRoundedRectangle (r, 6.0f);
 
-    const auto& mission = pw::missionAt (proc.getMission());
-    const bool hide = jpk::lab::hideMetersUntilReveal (proc.getLevel()) && ! proc.revealed;
+    struct { bool parts; } mission { proc.partsActive() };
+    const bool hide = ! proc.isMyMix() && jpk::lab::hideMetersUntilReveal (proc.getLevel()) && ! proc.revealed;
     auto strip = r.removeFromBottom (mission.parts ? 178.0f : 86.0f).reduced (24.0f, 10.0f);
     juce::Rectangle<float> memoStrip;
     if (mission.parts) memoStrip = strip.removeFromBottom (112.0f);
@@ -343,6 +343,15 @@ PanWidthView::PanWidthView (PanWidthProcessor& p) : proc (p), field (p)
         addChildComponent (b);
     }
     addAndMakeVisible (zoom);
+    for (auto* b : { &modeMyBtn, &modeLessonBtn }) { b->setWantsKeyboardFocus (false); b->setClickingTogglesState (false); addAndMakeVisible (b); }
+    modeMyBtn.onClick = [this] { proc.setMode (jpk::lab::Mode::MyMix); applyMode(); };
+    modeLessonBtn.onClick = [this] { proc.setMode (jpk::lab::Mode::Lessons); applyMode(); };
+    compareBtn.setWantsKeyboardFocus (false);
+    compareBtn.onStateChange = [this] { proc.compareHeld = compareBtn.isDown(); };
+    addAndMakeVisible (compareBtn);
+    roleBox.setWantsKeyboardFocus (false);
+    roleBox.onChange = [this] { proc.setRole (roleBox.getSelectedId() - 1); };
+    addAndMakeVisible (roleBox);
 
     sourceBox.addItemList ({ "Input", "Demo", "Sample" }, 1);
     addAndMakeVisible (sourceBox);
@@ -401,7 +410,7 @@ PanWidthView::PanWidthView (PanWidthProcessor& p) : proc (p), field (p)
     startTimerHz (30);
 }
 
-PanWidthView::~PanWidthView() { stopTimer(); setLookAndFeel (nullptr); }
+PanWidthView::~PanWidthView() { proc.compareHeld = false; stopTimer(); setLookAndFeel (nullptr); }
 
 void PanWidthView::setMonitor (int m)
 {
@@ -465,7 +474,7 @@ void PanWidthView::refreshTexts()
     for (int i = 0; i < pw::kParts; ++i) partLabels[(size_t) i].setText (u8 (pw::partName (i, j)), juce::dontSendNotification);
     refreshSampleList();
 
-    const bool parts = m.parts;
+    const bool parts = proc.partsActive();
     for (auto* c : std::initializer_list<juce::Component*> { &pan, &panL, &width, &widthL, &delayL, &delayLL, &delayR, &delayRL, &polBtn }) c->setVisible (! parts);
     for (int i = 0; i < pw::kParts; ++i)
     {
@@ -476,24 +485,54 @@ void PanWidthView::refreshTexts()
     liveBtn.setButtonText (tr ("点数を常に表示", "Always show score"));
     liveBtn.setToggleState (proc.isLiveScore(), juce::dontSendNotification);
     judgeBtn.setButtonText (tr ("判定する", "Judge"));
-    judgeBtn.setVisible (! proc.isLiveScore());
     sourceBox.setEnabled (! parts);
     lastSeed = proc.getChallenge().seed;
+    modeMyBtn.setButtonText (u8 (jpk::lab::modeName (jpk::lab::Mode::MyMix, j)));
+    modeLessonBtn.setButtonText (u8 (jpk::lab::modeName (jpk::lab::Mode::Lessons, j)));
+    modeMyBtn.setTooltip (tr ("自分の曲：DAW の入力にそのままかかります。判定・点数はありません", "My Mix: runs on the DAW input as a real processor. No judging, no score"));
+    modeLessonBtn.setTooltip (tr ("練習：ミッションと判定。自分の曲の設定は退避され、戻ると元に戻ります", "Lessons: missions and judging. Your settings are kept and come back with My Mix"));
+    compareBtn.setButtonText (tr ("押して処理前を聴く", "Hold: hear input"));
+    compareBtn.setTooltip (tr ("押している間だけ処理前の音を出します（音量は処理後にそろえます）", "While held you hear the input (level matched to the output)"));
+    roleBox.clear (juce::dontSendNotification);
+    for (int i = 0; i < jpk::lab::kNumRoles; ++i) roleBox.addItem (u8 (jpk::lab::roleName (i, j)), i + 1);
+    roleBox.setSelectedId (proc.getRole() + 1, juce::dontSendNotification);
+    roleBox.setTooltip (tr ("このトラックの役割。ガイドのランプに使います", "Role of this track, used by the guide lamps"));
+    applyMode();
     resized();
     repaint();
 }
 
+// Visibility of everything that belongs to one mode only.
+void PanWidthView::applyMode()
+{
+    const bool mm = proc.isMyMix();
+    lastMode = mm ? 0 : 1;
+    modeMyBtn.setToggleState (mm, juce::dontSendNotification);
+    modeLessonBtn.setToggleState (! mm, juce::dontSendNotification);
+    for (auto* c : std::initializer_list<juce::Component*> { &prevBtn, &missionBox, &levelBox, &retryBtn, &newBtn, &nextBtn, &revealBtn, &judgeBtn, &liveBtn, &hintBtn, &sourceBox, &playBtn,
+                                                              &monBtns[0], &monBtns[1], &monBtns[2] })
+        c->setVisible (! mm);
+    judgeBtn.setVisible (! mm && ! proc.isLiveScore());
+    compareBtn.setVisible (mm); roleBox.setVisible (mm);
+    for (int i = 0; i < pw::kParts; ++i) { const bool p = proc.partsActive(); partKnobs[(size_t) i].setVisible (p); partLabels[(size_t) i].setVisible (p); soloBtns[(size_t) i].setVisible (p); }
+    for (auto* c : std::initializer_list<juce::Component*> { &pan, &panL, &width, &widthL, &delayL, &delayLL, &delayR, &delayRL, &polBtn }) c->setVisible (! proc.partsActive());
+    if (mm) sampleBox.setVisible (false);
+    resized(); repaint();
+}
+
 void PanWidthView::timerCallback()
 {
+    if (lastMode != (proc.isMyMix() ? 0 : 1)) refreshTexts();
+    if (proc.isMyMix()) guide = proc.guideItems();
     shown = proc.displayReading();
-    refR = proc.refReading(); probR = proc.problemReading(); yourR = proc.yourReading();
+    refR = proc.refReading(); probR = proc.problemReading(); yourR = proc.yourReading();   // My Mix: refR = input, yourR = output
     score = proc.currentScore();
     const int mi = proc.getMission();
     const double now = juce::Time::getMillisecondCounterHiRes();
     const float h = toolsHash();
     if (h != lastHash) { lastHash = h; proc.lastToolChange = now; if (proc.hasJudged) proc.judgedStale = true; }
     if (proc.judgePendingAt > 0.0 && now >= proc.judgePendingAt) judge();
-    const bool passedNow = proc.isLiveScore() ? (score.valid && score.passed) : (proc.hasJudged && ! proc.judgedStale && proc.judged.passed);
+    const bool passedNow = ! proc.isMyMix() && proc.isLiveScore() ? (score.valid && score.passed) : (proc.hasJudged && ! proc.judgedStale && proc.judged.passed);
     if (passedNow && ! proc.getProgress().isPassed (pw::missionAt (mi).code))
     {
         proc.getProgress().markPassed (pw::missionAt (mi).code);
@@ -506,12 +545,12 @@ void PanWidthView::timerCallback()
     matchBtn.setToggleState (proc.apvts.getRawParameterValue (pid::matchLvl)->load() > 0.5f, juce::dontSendNotification);
 
     const int src = (int) proc.apvts.getRawParameterValue (pid::source)->load();
-    const bool internal = pw::missionAt (mi).parts || src != 0;
+    const bool internal = ! proc.isMyMix() && (pw::missionAt (mi).parts || src != 0);
     playBtn.setVisible (internal);
     playBtn.setButtonText (proc.isPlaying() ? u8 ("■") : u8 ("▶"));
     playBtn.setToggleState (proc.isPlaying(), juce::dontSendNotification);
     playBtn.setTooltip (tr ("再生／停止", "Play / stop"));
-    sampleBox.setVisible (src == 2 && ! pw::missionAt (mi).parts);
+    sampleBox.setVisible (src == 2 && ! proc.isMyMix() && ! pw::missionAt (mi).parts);
     if (++sampleTick % 60 == 0 && sampleBox.isVisible()) refreshSampleList();
 
     field.update();
@@ -544,11 +583,11 @@ void PanWidthView::paint (juce::Graphics& g)
     juce::ColourGradient bg (juce::Colour (0xff1a1e24), 0.0f, 0.0f, kBg, 0.0f, (float) getHeight(), false);
     g.setGradientFill (bg); g.fillAll();
     paintHeader (g);
-    paintCard (g, cardArea);
+    if (proc.isMyMix()) paintMyMixCard (g, cardArea); else paintCard (g, cardArea);
     drawPanelSurface (g, fieldArea.toFloat().expanded (6.0f, 6.0f), kPanel, kAccent);
     paintToolsPanel (g, toolsArea);
     paintMeters (g, meterArea);
-    paintResult (g, resultArea);
+    if (proc.isMyMix()) paintGuide (g, resultArea); else paintResult (g, resultArea);
 }
 
 void PanWidthView::paintHeader (juce::Graphics& g)
@@ -681,12 +720,12 @@ void PanWidthView::paintCard (juce::Graphics& g, juce::Rectangle<int> area)
 void PanWidthView::paintToolsPanel (juce::Graphics& g, juce::Rectangle<int> area)
 {
     drawPanelSurface (g, area.toFloat(), kPanel, kAccent);
-    const auto& m = pw::missionAt (proc.getMission());
+    const bool partsOn = proc.partsActive();
     auto r = area.reduced (16, 10);
     g.setColour (kText); g.setFont (uiFont (11.5f, true));
-    g.drawText (m.parts ? tr ("パートごとのパン（ダブルクリックで C）", "Pan per part (double-click = C)")
+    g.drawText (partsOn ? tr ("パートごとのパン（ダブルクリックで C）", "Pan per part (double-click = C)")
                         : tr ("ステレオの道具（ダブルクリックで初期値）", "Stereo tools (double-click = start value)"), r.removeFromTop (20), juce::Justification::centredLeft);
-    if (! m.parts)
+    if (! partsOn)
     {
         // group frame around the two channel delays
         auto d = juce::Rectangle<int> (delayLL.getX() - 8, delayLL.getY() - 6, delayR.getRight() - delayLL.getX() + 16, delayR.getBottom() - delayLL.getY() + 10);
@@ -710,7 +749,7 @@ void PanWidthView::paintMeters (juce::Graphics& g, juce::Rectangle<int> area)
     }
     // correlation of what you hear
     g.setColour (kText); g.setFont (uiFont (10.5f, true));
-    g.drawText (tr ("相関（いま聴いている音）", "Correlation (what you hear)"), r.removeFromTop (18), juce::Justification::centredLeft);
+    g.drawText (proc.isMyMix() ? tr ("相関（出力）", "Correlation (output)") : tr ("相関（いま聴いている音）", "Correlation (what you hear)"), r.removeFromTop (18), juce::Justification::centredLeft);
     auto bar = r.removeFromTop (22).reduced (0, 3).toFloat();
     g.setColour (kBg); g.fillRoundedRectangle (bar, 4.0f);
     auto xOf = [&] (float v) { return bar.getX() + bar.getWidth() * (juce::jlimit (-1.0f, 1.0f, v) + 1.0f) * 0.5f; };
@@ -724,14 +763,24 @@ void PanWidthView::paintMeters (juce::Graphics& g, juce::Rectangle<int> area)
     g.drawText (u8 ("−1"), lab, juce::Justification::left); g.drawText ("0", lab, juce::Justification::centred); g.drawText ("+1", lab, juce::Justification::right);
     r.removeFromTop (8);
 
-    // table: reference / problem / yours (3 s average)
-    const int c0 = 112, cw = (r.getWidth() - c0) / 3;
+    // table: reference / problem / yours (3 s average); My Mix: input / output
+    const bool mm = proc.isMyMix();
+    const int ncol = mm ? 2 : 3;
+    const int c0 = 112, cw = (r.getWidth() - c0) / ncol;
     auto head = r.removeFromTop (20);
     head.removeFromLeft (c0);
     g.setFont (uiFont (10.0f, true));
-    g.setColour (kClean); g.drawText (tr ("お手本", "Ref"), head.removeFromLeft (cw), juce::Justification::centred);
-    g.setColour (kDirty); g.drawText (tr ("課題", "Problem"), head.removeFromLeft (cw), juce::Justification::centred);
-    g.setColour (kAccent); g.drawText (tr ("あなた", "Yours"), head.removeFromLeft (cw), juce::Justification::centred);
+    if (mm)
+    {
+        g.setColour (kClean); g.drawText (tr ("入力", "In"), head.removeFromLeft (cw), juce::Justification::centred);
+        g.setColour (kAccent); g.drawText (tr ("出力", "Out"), head.removeFromLeft (cw), juce::Justification::centred);
+    }
+    else
+    {
+        g.setColour (kClean); g.drawText (tr ("お手本", "Ref"), head.removeFromLeft (cw), juce::Justification::centred);
+        g.setColour (kDirty); g.drawText (tr ("課題", "Problem"), head.removeFromLeft (cw), juce::Justification::centred);
+        g.setColour (kAccent); g.drawText (tr ("あなた", "Yours"), head.removeFromLeft (cw), juce::Justification::centred);
+    }
     struct Row { const char* ja; const char* en; float a, b, c; int dec; const char* unit; };
     const Row rows[] {
         { "相関", "Correlation", refR.correlation, probR.correlation, yourR.correlation, 2, "" },
@@ -744,9 +793,9 @@ void PanWidthView::paintMeters (juce::Graphics& g, juce::Rectangle<int> area)
         auto line = r.removeFromTop (26).reduced (0, 2);
         g.setColour (kText); g.setFont (uiFont (10.0f));
         g.drawText (tr (row.ja, row.en), line.removeFromLeft (c0), juce::Justification::centredLeft);
-        const juce::Colour cols[3] { kClean, kDirty, kAccent };
-        const float vals[3] { row.a, row.b, row.c };
-        for (int k = 0; k < 3; ++k)
+        const juce::Colour cols[3] { mm ? kClean : kClean, mm ? kAccent : kDirty, kAccent };
+        const float vals[3] { row.a, mm ? row.c : row.b, row.c };
+        for (int k = 0; k < ncol; ++k)
         {
             auto cell = line.removeFromLeft (cw).reduced (2, 0);
             g.setColour (cols[k].withAlpha (0.35f)); g.fillRoundedRectangle (cell.toFloat(), 3.0f);
@@ -755,7 +804,73 @@ void PanWidthView::paintMeters (juce::Graphics& g, juce::Rectangle<int> area)
         }
     }
     g.setColour (kMuted); g.setFont (uiFont (9.0f));
-    g.drawFittedText (tr ("表は3秒平均。音量をそろえる前の値で比べます。", "Table: 3 s average, before level matching."), r.removeFromTop (30), juce::Justification::topLeft, 2);
+    g.drawFittedText (mm ? tr ("表は3秒平均。入力はこのプラグインに入ってくる音、出力は道具を通した音です。", "Table: 3 s average. In = what comes into the plugin, Out = after your tools.")
+                         : tr ("表は3秒平均。音量をそろえる前の値で比べます。", "Table: 3 s average, before level matching."), r.removeFromTop (30), juce::Justification::topLeft, 2);
+}
+
+void PanWidthView::paintMyMixCard (juce::Graphics& g, juce::Rectangle<int> area)
+{
+    drawPanelSurface (g, area.toFloat(), kPanel, kAccent);
+    const bool j = ja();
+    auto r = area.reduced (14, 12);
+    drawEyebrow (g, r.removeFromTop (16), "MY MIX");
+    auto titleRow = r.removeFromTop (26);
+    drawPill (g, titleRow.removeFromLeft (56).reduced (0, 2).toFloat(), "MSN065", kAccent, uiFont (10.5f, true));
+    g.setColour (kText); g.setFont (uiFont (14.0f, true));
+    g.drawText (tr ("自分の曲のパンと幅", "Pan & width of your track"), titleRow.withTrimmedLeft (6), juce::Justification::centredLeft);
+    g.setColour (kText.withAlpha (0.88f)); g.setFont (uiFont (10.5f));
+    g.drawFittedText (tr ("DAW の入力にそのままかかります。点数や判定はありません。Pan・Width・ディレイで整え、ランプとメーターで確認します。",
+                          "Runs on the DAW input as a real processor. No score, no judging. Set Pan, Width and delays, and check the lamps and meters."),
+                      r.removeFromTop (70), juce::Justification::topLeft, 5);
+    drawEyebrow (g, r.removeFromTop (16), "TRACK ROLE");
+    r.removeFromTop (28 + 8);   // roleBox
+    drawEyebrow (g, r.removeFromTop (16), "CHECKPOINTS");
+    for (const auto& it : guide)
+    {
+        auto row = r.removeFromTop (34);
+        auto dot = row.removeFromLeft (22).withSizeKeepingCentre (12, 12).toFloat();
+        g.setColour (jpk::lab::lampColour (it.lamp)); g.fillEllipse (dot);
+        g.setColour (kText); g.setFont (uiFont (10.5f));
+        auto vr = row.removeFromRight (80);
+        g.drawText (it.name.get (j), row, juce::Justification::centredLeft);
+        g.setColour (kMuted); g.drawText (it.value.isEmpty() ? u8 ("—") : it.value, vr, juce::Justification::centredRight);
+    }
+    const float controlsY = (float) area.getBottom() - 292.0f;
+    g.setColour (kLine.brighter (0.25f)); g.drawHorizontalLine ((int) controlsY, (float) area.getX() + 12.0f, (float) area.getRight() - 12.0f);
+    drawEyebrow (g, juce::Rectangle<int> (area.getX() + 14, (int) controlsY + 8, 200, 16), "LISTEN");
+    g.setColour (kMuted); g.setFont (uiFont (9.5f));
+    g.drawFittedText (tr ("入力は DAW のトラックに固定です。上の［押して処理前を聴く］で処理前と比べられます（音量は処理後にそろえます）。",
+                          "The input is the DAW track. Hold \"Hold: hear input\" in the header to compare with the unprocessed sound (level matched)."),
+                      juce::Rectangle<int> (area.getX() + 14, (int) controlsY + 100, area.getWidth() - 28, 90), juce::Justification::topLeft, 6);
+}
+
+void PanWidthView::paintGuide (juce::Graphics& g, juce::Rectangle<int> area)
+{
+    drawPanelSurface (g, area.toFloat(), kPanel, kGold);
+    auto r = area.reduced (14, 10);
+    g.setColour (kGold); g.setFont (uiFont (12.0f, true));
+    g.drawText (tr ("ガイド", "GUIDE"), r.removeFromTop (24), juce::Justification::centredLeft);
+    g.setColour (kMuted); g.setFont (uiFont (9.5f));
+    g.drawFittedText (tr ("目安です。点数ではありません。", "A rule of thumb, not a score."), r.removeFromTop (18), juce::Justification::topLeft, 1);
+    r.removeFromTop (6);
+    bool any = false, haveSignal = refR.valid;
+    for (const auto& it : guide)
+    {
+        if (it.lamp != jpk::lab::Lamp::Yellow && it.lamp != jpk::lab::Lamp::Red) continue;
+        any = true;
+        auto row = r.removeFromTop (58);
+        auto dot = row.removeFromLeft (22).removeFromTop (22).withSizeKeepingCentre (12, 12).toFloat();
+        g.setColour (jpk::lab::lampColour (it.lamp)); g.fillEllipse (dot);
+        g.setColour (kText); g.setFont (uiFont (10.5f, true));
+        g.drawText (it.name.get (ja()) + "  " + it.value, row.removeFromTop (20), juce::Justification::centredLeft);
+        g.setColour (kText.withAlpha (0.88f)); g.setFont (uiFont (10.0f));
+        g.drawFittedText (it.reason.get (ja()), row, juce::Justification::topLeft, 2);
+    }
+    if (! any)
+    {
+        g.setColour (haveSignal ? kPass : kMuted); g.setFont (uiFont (11.0f));
+        g.drawFittedText (haveSignal ? tr ("気になる点はありません。", "Nothing stands out.") : tr ("再生すると表示されます（約3秒で安定）。", "Play to see the guide (settles in ~3 s)."), r.removeFromTop (40), juce::Justification::topLeft, 2);
+    }
 }
 
 void PanWidthView::paintResult (juce::Graphics& g, juce::Rectangle<int> area)
@@ -855,10 +970,12 @@ void PanWidthView::resized()
     {
         auto h = headerArea.reduced (10, 9);
         h.removeFromLeft (28 + kBrandW + 10);   // mark + title / byline + version
+        modeMyBtn.setBounds (h.removeFromLeft (70)); modeLessonBtn.setBounds (h.removeFromLeft (70)); h.removeFromLeft (12);   // My Mix | Lessons
         langBtn.setBounds (h.removeFromRight (44));
         h.removeFromRight (6);
         zoom.setBounds (h.removeFromRight (62));
         h.removeFromRight (12);
+        compareBtn.setBounds (h.removeFromRight (170));
         nextBtn.setBounds (h.removeFromRight (82)); h.removeFromRight (6);
         newBtn.setBounds (h.removeFromRight (96)); h.removeFromRight (6);
         retryBtn.setBounds (h.removeFromRight (90)); h.removeFromRight (6);
@@ -892,6 +1009,14 @@ void PanWidthView::resized()
     {
         const int y0 = cardArea.getBottom() - 292;
         auto c = juce::Rectangle<int> (cardArea.getX() + 14, y0 + 26, cardArea.getWidth() - 28, 260);
+        if (proc.isMyMix())
+        {
+            monBtns[3].setBounds (c.removeFromTop (28).reduced (1)); c.removeFromTop (4);
+            matchBtn.setBounds (c.removeFromTop (28).reduced (1));
+            // role selector sits under the explanation (see paintMyMixCard)
+            roleBox.setBounds (cardArea.getX() + 14, cardArea.getY() + 12 + 16 + 26 + 70 + 16, cardArea.getWidth() - 28, 28);
+            goto toolsLayout;
+        }
         auto srcRow = c.removeFromTop (28);
         playBtn.setBounds (srcRow.removeFromRight (60).reduced (1));
         srcRow.removeFromRight (4);
@@ -910,10 +1035,11 @@ void PanWidthView::resized()
         hintBtn.setBounds (c.removeFromTop (28).reduced (1));
     }
 
+    toolsLayout:
     // tools
     auto t = toolsArea.reduced (16, 10);
     t.removeFromTop (26);
-    if (pw::missionAt (proc.getMission()).parts)
+    if (proc.partsActive())
     {
         const int w = t.getWidth() / pw::kParts;
         for (int i = 0; i < pw::kParts; ++i)

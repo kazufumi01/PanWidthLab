@@ -11,6 +11,8 @@ PanWidthProcessor::PanWidthProcessor()
     challenge = pw::makeChallenge (0, 1);
     audioChallenge = liveChallenge = challenge;
     challengeVersion = 1;
+    modeA = (int) jpk::lab::ModePrefs::startMode (wrapperType == wrapperType_Standalone);
+    uiState.setProperty ("mode", modeA.load(), nullptr);
 }
 
 APVTS::ParameterLayout PanWidthProcessor::createLayout()
@@ -116,6 +118,100 @@ pw::StereoSettings PanWidthProcessor::userSettings() const
     return s;
 }
 
+static const std::initializer_list<const char*> kToolIds { pid::pan, pid::width, pid::delayL, pid::delayR, pid::polR };
+
+void PanWidthProcessor::setMode (jpk::lab::Mode m)
+{
+    if (m == getMode()) return;
+    compareHeld = false;
+    if (m == jpk::lab::Mode::Lessons)
+    {
+        jpk::lab::MyMixSnapshot::save (apvts, uiState, kToolIds);
+        modeA = 1; uiState.setProperty ("mode", 1, nullptr);
+        publishChallenge();
+    }
+    else
+    {
+        modeA = 0; uiState.setProperty ("mode", 0, nullptr);
+        playing = false; soloMask = 0; hasJudged = judgedStale = false; judgePendingAt = 0.0; revealed = false;
+        if (! jpk::lab::MyMixSnapshot::restore (apvts, uiState)) resetTools();
+        meterResetPending = true;
+    }
+}
+
+bool PanWidthProcessor::toolsNeutral() const
+{
+    auto v = [this] (const char* id) { return apvts.getRawParameterValue (id)->load(); };
+    // tolerant: a skewed range returns its default only to within rounding
+    return std::abs (v (pid::pan)) < 0.0005f && std::abs (v (pid::width) - 100.0f) < 0.005f && v (pid::delayL) < 0.005f && v (pid::delayR) < 0.005f && v (pid::polR) < 0.5f;
+}
+
+// My Mix: the input through your tools. At the start values the output is the input, bit for bit.
+void PanWidthProcessor::renderMyMix (juce::AudioBuffer<float>& io, int n)
+{
+    refBuf.copyFrom (0, 0, io, 0, 0, n);
+    refBuf.copyFrom (1, 0, io, io.getNumChannels() > 1 ? 1 : 0, 0, n);
+    for (int c = 0; c < 2; ++c) yourBuf.copyFrom (c, 0, refBuf, c, 0, n);
+    userTools.process (yourBuf, n, userSettings());
+    if (toolsNeutral()) for (int c = 0; c < 2; ++c) yourBuf.copyFrom (c, 0, refBuf, c, 0, n);
+    refMeter.process (refBuf.getReadPointer (0), refBuf.getReadPointer (1), n);       // what comes in
+    yourMeter.process (yourBuf.getReadPointer (0), yourBuf.getReadPointer (1), n);    // what goes out
+    const bool cmp = compareHeld.load();
+    if (cmp)   // the input, brought to the loudness of the output so that "louder" does not win
+    {
+        lmYours.measure (yourBuf, refBuf, 2, n);
+        lmYours.apply (refBuf, 2, n, apvts.getRawParameterValue (pid::matchLvl)->load() > 0.5f);
+    }
+    const auto& sel = cmp ? refBuf : yourBuf;
+    for (int c = 0; c < io.getNumChannels(); ++c) io.copyFrom (c, 0, sel, std::min (c, 1), 0, n);
+}
+
+std::vector<jpk::lab::GuideItem> PanWidthProcessor::guideItems() const
+{
+    using jpk::lab::GuideItem; using jpk::lab::Lamp; using T = jpk::lab::Text;
+    std::vector<GuideItem> g;
+    const auto r = yourMeter.read();
+    auto num = [] (float v, int d, const char* u) { return juce::String (v, d) + (u[0] ? juce::String (" ") + u : juce::String()); };
+    const bool ok = r.valid;
+    {   // correlation: negative = cancels in mono
+        GuideItem it { T { "相関", "Correlation" }, ok ? num (r.correlation, 2, "") : juce::String(), Lamp::Off, {} };
+        if (ok) {
+            if (r.correlation < 0.0f)       { it.lamp = Lamp::Red;    it.reason = T { "逆相に近く、モノで消えます。Ø R や Haas を確認", "Near out of phase: it cancels in mono. Check Ø R and Haas" }; }
+            else if (r.correlation < 0.2f)  { it.lamp = Lamp::Yellow; it.reason = T { "ほぼ無相関。モノで痩せやすい広さです", "Almost uncorrelated: thin in mono" }; }
+            else                            { it.lamp = Lamp::Green; }
+        }
+        g.push_back (it);
+    }
+    {   // mono drop
+        GuideItem it { T { "モノ化時の低下", "Mono drop" }, ok ? num (r.monoDropDb, 1, "dB") : juce::String(), Lamp::Off, {} };
+        if (ok) {
+            if (r.monoDropDb < -6.0f)       { it.lamp = Lamp::Red;    it.reason = T { "モノにすると6 dB以上痩せます。Width を下げる", "Folding to mono loses over 6 dB: lower Width" }; }
+            else if (r.monoDropDb < -3.5f)  { it.lamp = Lamp::Yellow; it.reason = T { "モノで3.5 dB以上痩せます。広げすぎかも", "Mono loses over 3.5 dB: maybe too wide" }; }
+            else                            { it.lamp = Lamp::Green; }
+        }
+        g.push_back (it);
+    }
+    {   // balance
+        GuideItem it { T { "左右バランス", "L/R balance" }, ok ? num (r.balanceDb, 1, "dB") : juce::String(), Lamp::Off, {} };
+        if (ok) {
+            const float a = std::abs (r.balanceDb);
+            if (a > 3.0f)       { it.lamp = Lamp::Red;    it.reason = T { "左右の差が3 dBを超えています", "L and R differ by more than 3 dB" }; }
+            else if (a > 1.5f)  { it.lamp = Lamp::Yellow; it.reason = T { "左右の差が1.5 dBを超えています", "L and R differ by more than 1.5 dB" }; }
+            else                { it.lamp = Lamp::Green; }
+        }
+        g.push_back (it);
+    }
+    g.push_back ({ T { "広がり S/M", "Width S/M" }, ok ? num (r.widthDb, 1, "dB") : juce::String(), Lamp::Off, {} });   // value only
+    if (jpk::lab::isCentreRole (getRole()))   // by convention these sit in the centre
+    {
+        const float p = apvts.getRawParameterValue (pid::pan)->load();
+        GuideItem it { T { "中央が定石", "Centre is the norm" }, num (p * 100.0f, 0, ""), Lamp::Green, {} };
+        if (std::abs (p) >= 0.15f) { it.lamp = Lamp::Yellow; it.reason = T { "このパートは中央が定石。Pan が15以上離れています", "This part usually sits in the centre; Pan is 15 or more off" }; }
+        g.push_back (it);
+    }
+    return g;
+}
+
 void PanWidthProcessor::resetMeters()
 {
     refMeter.reset(); probMeter.reset(); yourMeter.reset(); displayMeter.reset();
@@ -196,9 +292,10 @@ void PanWidthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     }
     if (meterResetPending.exchange (false)) resetMeters();
 
+    const bool myMix = modeA.load() == 0;
     const int src = (int) apvts.getRawParameterValue (pid::source)->load();
-    const bool partMission = pw::missionAt (liveChallenge.mission).parts;
-    const bool internal = partMission || src != 0;   // Demo / Sample: follows the play button
+    const bool partMission = ! myMix && pw::missionAt (liveChallenge.mission).parts;
+    const bool internal = ! myMix && (partMission || src != 0);   // Demo / Sample: follows the play button
     if (restartSource.exchange (false)) { arrangement.restart(); samples.restart(); }
     const bool play = playing.load();
     if (internal && ! play && fade <= 0.0f)
@@ -207,6 +304,9 @@ void PanWidthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         return;
     }
 
+    if (myMix) renderMyMix (buffer, n);
+    else
+    {
     if (partMission) renderParts (n);
     else
     {
@@ -230,6 +330,7 @@ void PanWidthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     const int mon = (int) apvts.getRawParameterValue (pid::monitor)->load();
     const auto& sel = mon == 0 ? refBuf : (mon == 1 ? probBuf : yourBuf);
     for (int c = 0; c < buffer.getNumChannels(); ++c) buffer.copyFrom (c, 0, sel, std::min (c, 1), 0, n);
+    }   // Lessons
     if (buffer.getNumChannels() < 2) return;
 
     float* L = buffer.getWritePointer (0); float* R = buffer.getWritePointer (1);
@@ -303,6 +404,12 @@ void PanWidthProcessor::setStateInformation (const void* data, int size)
     auto ui = root.getChildWithName ("UI");
     if (ui.isValid()) uiState.copyPropertiesFrom (ui, nullptr);
     if (auto* mono = apvts.getParameter (pid::monoChk)) mono->setValueNotifyingHost (0.0f);   // listening aid: never restored on
+    // My Mix is what a DAW session opens in (also when it was saved in Lessons: your tool values come back from the snapshot).
+    const auto startMode = jpk::lab::ModePrefs::startMode (wrapperType == wrapperType_Standalone);
+    modeA = (int) startMode; uiState.setProperty ("mode", (int) startMode, nullptr);
+    compareHeld = false; playing = false;
+    if (startMode == jpk::lab::Mode::MyMix) jpk::lab::MyMixSnapshot::restore (apvts, uiState);
+    else if (! jpk::lab::MyMixSnapshot::has (uiState)) jpk::lab::MyMixSnapshot::save (apvts, uiState, kToolIds);
     challenge = pw::makeChallenge ((int) uiState.getProperty ("mission", 0), (uint32_t) (int) uiState.getProperty ("seed", 1));
     { const juce::SpinLock::ScopedLockType sl (challengeLock); audioChallenge = challenge; }
     ++challengeVersion;

@@ -1,6 +1,7 @@
 # HANDOFF — 作業の現在地（Pan & Width Lab）
 
 ## 現在地（手動/AI更新欄）
+- 2026-12-16 追記（Claude：0.1.5・mymix ブランチ・未コミット）：「自分の曲」モードを追加（jpk-lab-core 0.1.4 の MyMix.h。仕様は SPEC.md 末尾）。ビルド（--native --no-copy）成功、test/run.sh 全件合格（My Mix 9件追加：素通しビット一致・往復・保存復元・ガイド）。画面：docs/after_0.1.5_mymix.png。auval・DAW 実機は未確認。ガイドの閾値は仮。
 - 2026-12-16 追記（Claude：0.1.4）：「答え合わせ」ボタンをヘッダーから判定窓の［判定する］の右横へ移動（判定窓幅330pxを半分ずつ。「点数を常に表示」時も同じ位置）。画面：`docs/after_0.1.4_*.png`
 - 2026-12-16 追記（Claude：0.1.3）：レッスン選択欄の左に「◀ 戻る / ◀ Prev」ボタンを追加（先頭では無効。Cleanup と同じ位置・幅）。DAW表示名を `MSN065 Pan&Width`（PLUGIN_NAME。バンドル名は `MSN065 Pan and Width`）、UI タイトルを `Mix Study Note 065 Pan & Width` に変更（信号の流れ優先で Balance・Pan を後ろへ。当初 010 → 065）（PLUGIN_CODE・BUNDLE_ID は不変）。画面：`docs/after_0.1.3_m21_prev_button.png`。DAW 実機は未確認
 - 最終更新：2026-12-15（Antigravity：DAW実機確認完了を記録）

@@ -91,11 +91,14 @@ private:
     void setMonitor (int m);
     bool ja() const { return proc.isJapanese(); }
     juce::String tr (const char* j, const char* e) const { return juce::String::fromUTF8 (ja() ? j : e); }
-    bool hideAnswers() const { return jpk::lab::hideMetersUntilReveal (proc.getLevel()) && ! proc.revealed; }
+    bool hideAnswers() const { return ! proc.isMyMix() && jpk::lab::hideMetersUntilReveal (proc.getLevel()) && ! proc.revealed; }
     void paintHeader (juce::Graphics&);
     void paintCard (juce::Graphics&, juce::Rectangle<int>);
     void paintMeters (juce::Graphics&, juce::Rectangle<int>);
     void paintResult (juce::Graphics&, juce::Rectangle<int>);
+    void paintMyMixCard (juce::Graphics&, juce::Rectangle<int>);
+    void paintGuide (juce::Graphics&, juce::Rectangle<int>);
+    void applyMode();
     void paintToolsPanel (juce::Graphics&, juce::Rectangle<int>);
     juce::String criteriaText() const;
     juce::String coachText (const jpk::lab::ScoreResult&) const;
@@ -116,6 +119,10 @@ private:
     juce::ComboBox missionBox, levelBox, sourceBox, sampleBox;
     juce::TextButton prevBtn, retryBtn, newBtn, nextBtn, revealBtn, langBtn, hintBtn, playBtn, matchBtn, judgeBtn;
     juce::ToggleButton liveBtn;
+    juce::TextButton modeMyBtn, modeLessonBtn, compareBtn;   // header: My Mix | Lessons, hold to hear the input
+    juce::ComboBox roleBox;
+    std::vector<jpk::lab::GuideItem> guide;
+    int lastMode = -1;
     std::array<juce::TextButton, pw::kParts> soloBtns;
     std::array<juce::TextButton, 4> monBtns;   // Reference, Problem, Yours, Mono
     juce::Array<juce::File> sampleFiles;
