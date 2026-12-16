@@ -5,6 +5,10 @@
 パン・広がり（M/S）・Haas・極性・モノ互換を、お手本を聴いて再現するミッションで練習するプラグインです。ゴニオメーターと相関メーターで「いま聴いている音」を見ながら耳で合わせ、［判定する］で採点します。
 Practise pan, stereo width (M/S), Haas delay, polarity and mono compatibility by matching a reference by ear, with a goniometer and correlation meter. Press **Judge** to get scored.
 
+[![MSN065 Pan & Width](docs/after_0.1.4_m21_judge_reveal.png)](https://github.com/kazufumi01/PanWidthLab/releases/latest)
+
+2-1 狭くなった音を元の広さへ（判定後）/ Restore a narrowed image, judged
+
 - 対応する Study Note / Study notes: 初級 3 バランス・中級 8 ステレオと位相 / Basic 3 & Intermediate 8
 - 使い方：ミッションを選び、［お手本］［課題］を聴き比べて道具で直し、［判定する］。［答え合わせ］で隠れていた問題が分かります。［◀ 戻る］［次へ ▶］でレッスンを移動。
   Pick a mission, compare Reference and Problem, fix it, press **Judge**. **Reveal** shows the hidden problem. **◀ Prev / Next ▶** move between lessons.
@@ -16,7 +20,7 @@ Mix Study Note シリーズは、番号順に立ち上げていくと卓の信�
 The Mix Study Note numbers follow the console signal flow, so opening them in order walks you through a mix.
 
 - 学習ノート / Study notes: https://kazufumi01.github.io/
-- 日本語でブログもやっています / I also write a blog in Japanese: https://jpk.seesaa.net/
+- 日本語での解説はブログで → [jpk.seesaa.net](https://jpk.seesaa.net/) / Japanese tutorials on my blog: [jpk.seesaa.net](https://jpk.seesaa.net/)
 
 © 2026 Johan Plus Kei. 無料で使えますが、無断の再配布・販売はできません（同梱の license.txt）。
 Free to use; please do not redistribute or sell (see license.txt). Uses JUCE and the VST3 SDK; VST is a trademark of Steinberg Media Technologies GmbH.
