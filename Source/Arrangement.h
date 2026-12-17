@@ -7,6 +7,7 @@
 #include <vector>
 #include <cmath>
 #include <functional>
+#include "DemoLevel.h"
 
 namespace pw
 {
@@ -50,6 +51,26 @@ public:
             const float g = 0.12f / std::max (1.0e-6f, rms (parts[(size_t) p])) * mix[p];
             for (auto& v : parts[(size_t) p]) v *= g;
             if (p == kPad) { for (auto& v : padL) v *= g; for (auto& v : padR) v *= g; }
+        }
+        // Demo level (2026-12-17): the standard arrangement sits at average -18 dBFS at most and peak -6 dBFS at most
+        {
+            float gl[kParts], gr[kParts];
+            for (int p = 0; p < kParts; ++p)   // same −3 dB law as PanDSP.h panGains (not included: it includes this file)
+            {
+                const double phi = (juce::jlimit (-1.0f, 1.0f, standardPan (p)) + 1.0) * 3.14159265358979323846 * 0.25;
+                gl[p] = (float) std::cos (phi); gr[p] = (float) std::sin (phi);
+            }
+            jpk::lab::demolevel::Meter mt (fs);
+            for (int i = 0; i < len; ++i)
+            {
+                float l = 0, r = 0;
+                for (int p = 0; p < kPad; ++p) { const float x = parts[(size_t) p][(size_t) i]; l += x * gl[p]; r += x * gr[p]; }
+                l += padL[(size_t) i] * 0.7071f; r += padR[(size_t) i] * 0.7071f;
+                mt.push (l, r);
+            }
+            const float dg = mt.gain();
+            for (auto& part : parts) for (auto& v : part) v *= dg;
+            for (auto& v : padL) v *= dg; for (auto& v : padR) v *= dg;
         }
         pos = 0;
     }
