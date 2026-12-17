@@ -1,6 +1,7 @@
 # HANDOFF — 作業の現在地（Pan & Width Lab）
 
 ## 現在地（手動/AI更新欄）
+- 2026-12-18 追記（Claude：v0.1.6）：Mac（Intel）へ導入済み・auval 合格。DAW 実機での聴き比べ・Windows は未確認、push 未承認。
 - 2026-12-18 追記（Claude：v0.1.6・mymix・ローカルコミットのみ）：Demo 配置を平均 −18／ピーク −6 dBFS 以内に（Arrangement::prepare、core DemoLevel.h）。test/run.sh fails=0。実測：ピーク +0.4 → −6.0／RMS −22.6。auval・DAW 実機・インストールは未実施、push 未承認。
 - 2026-12-16 追記（Claude・ユーザー申告）：DAW 実機確認済み（「自分の曲」モード含む）。Windows は実機未検証のまま公開（README・リリース本文・サイトに未検証と明記済み）。下の「DAW 実機は未確認」等の記述は古い。
 - 2026-12-16 記録整合（Claude・読み取り確認：git log/Releases）：MSN065 Pan & Width 0.1.5 は main/mymix（93b7dfb）にコミット・push 済み、GitHub Release v0.1.5（Mac pkg/zip・Windows exe/zip）公開済み。下の「0.1.2」「未コミット」の記述は古い。残り：Windows 実機確認、0.1.5 の My Mix 実機確認。
