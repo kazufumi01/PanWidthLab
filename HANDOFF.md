@@ -1,6 +1,9 @@
+- 2026-12-19 追記（Claude）：仕様ズレ二巡目。v0.1.8（+0.0.1 済）。MISSION を番号付き手順リストに。ダイヤル: PAN/WIDTH 大・L/R DELAY 小（パート別 PAN は中）。11px 未満解消。状態：テスト・ShotTest fails=0。Mac ネイティブでビルド・auval 合格（Pwl1）・導入済み。共通部品は jpk-lab-core 0.1.19（JpkFlat.h: StepList / splitSteps / boldTerms、ArcKnob::setDialSize）。コミット・push 未実施。スクショ: ~/Developer/_design/out/msn*_final2_*.png。Windows 未確認。
 # HANDOFF — 作業の現在地（Pan & Width Lab）
 
 ## 現在地（手動/AI更新欄）
+- 2026-12-18 追記（Claude：0.1.7・ローカルのみ）：Flat Instrument デザインへ全面刷新（DSP・パラメータID は変更なし。+0.0.1 済）。3カラム化、SOURCE（DEMO/TRACK/SAMPLE＋AUTO）追加、ステレオ場・ノブ・READOUT・JUDGE をフラット化。
+- ビルド・確認（0.1.7）：build.sh（universal）成功、auval 合格、test/run.sh（ShotTest）fails=0。AUTO の実機動作（エディタを開いている間のみ切替）・DAW 実機・Windows は未確認。コミット・push は未実施（ユーザー確認待ち）。
 - 2026-12-18 追記（Claude：v0.1.6）：Mac（Intel）へ導入済み・auval 合格。DAW 実機での聴き比べ・Windows は未確認、push 未承認。
 - 2026-12-18 追記（Claude：v0.1.6・mymix・ローカルコミットのみ）：Demo 配置を平均 −18／ピーク −6 dBFS 以内に（Arrangement::prepare、core DemoLevel.h）。test/run.sh fails=0。実測：ピーク +0.4 → −6.0／RMS −22.6。auval・DAW 実機・インストールは未実施、push 未承認。
 - 2026-12-16 追記（Claude・ユーザー申告）：DAW 実機確認済み（「自分の曲」モード含む）。Windows は実機未検証のまま公開（README・リリース本文・サイトに未検証と明記済み）。下の「DAW 実機は未確認」等の記述は古い。
