@@ -292,6 +292,13 @@ void PanWidthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     }
     if (meterResetPending.exchange (false)) resetMeters();
 
+    {   // host transport (AUTO)
+        bool hp = false;
+        if (auto* ph = getPlayHead()) if (auto pos = ph->getPosition()) hp = pos->getIsPlaying();
+        hostPlaying = hp;
+        if (hp && ! hostWasPlaying.load() && autoSrc.load()) autoSwitchPending = true;
+        hostWasPlaying = hp;
+    }
     const bool myMix = modeA.load() == 0;
     const int src = (int) apvts.getRawParameterValue (pid::source)->load();
     const bool partMission = ! myMix && pw::missionAt (liveChallenge.mission).parts;
@@ -408,6 +415,7 @@ void PanWidthProcessor::setStateInformation (const void* data, int size)
     const auto startMode = jpk::lab::ModePrefs::startMode (wrapperType == wrapperType_Standalone);
     modeA = (int) startMode; uiState.setProperty ("mode", (int) startMode, nullptr);
     compareHeld = false; playing = false;
+    autoSrc = (bool) uiState.getProperty ("autoSrc", true);
     if (startMode == jpk::lab::Mode::MyMix) jpk::lab::MyMixSnapshot::restore (apvts, uiState);
     else if (! jpk::lab::MyMixSnapshot::has (uiState)) jpk::lab::MyMixSnapshot::save (apvts, uiState, kToolIds);
     challenge = pw::makeChallenge ((int) uiState.getProperty ("mission", 0), (uint32_t) (int) uiState.getProperty ("seed", 1));
@@ -416,4 +424,11 @@ void PanWidthProcessor::setStateInformation (const void* data, int size)
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new PanWidthProcessor(); }
-juce::AudioProcessorEditor* PanWidthProcessor::createEditor() { return new PanWidthEditor (*this); }
+
+void PanWidthProcessor::applyAutoSwitch()
+{
+    if (! autoSwitchPending.exchange (false) || isMyMix() || ! autoSrc.load() || partsActive()) return;
+    if ((int) apvts.getRawParameterValue (pid::source)->load() == 0) return;
+    playing = false;
+    if (auto* p = apvts.getParameter (pid::source)) { p->beginChangeGesture(); p->setValueNotifyingHost (p->convertTo0to1 (0.0f)); p->endChangeGesture(); }
+}

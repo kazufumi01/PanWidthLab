@@ -97,6 +97,11 @@ public:
     // transport for Demo / Sample: starts stopped; play/stop fade in and out over 20 ms
     bool isPlaying() const { return playing.load(); }
     void setPlaying (bool p) { if (p && ! playing.load()) restartSource = true; playing = p; }
+    // AUTO (flat UI): when the DAW starts playing in Lessons, the Demo/Sample stops and the source becomes Input (TRACK). The editor applies it (message thread).
+    bool isAutoSource() const { return autoSrc.load(); }
+    void setAutoSource (bool a) { autoSrc = a; uiState.setProperty ("autoSrc", a, nullptr); }
+    bool isHostPlaying() const { return hostPlaying.load(); }
+    void applyAutoSwitch();
 
     bool isJapanese() const { return (bool) uiState.getProperty ("ja", true); }
     void setJapanese (bool ja) { uiState.setProperty ("ja", ja, nullptr); }
@@ -135,6 +140,7 @@ private:
     juce::AudioBuffer<float> refBuf, probBuf, yourBuf, partTmp;
     jpk::lab::Progress progress { uiState, "PanWidthLab" };
     std::atomic<bool> meterResetPending { false }, playing { false }, restartSource { false };
+    std::atomic<bool> autoSrc { true }, hostPlaying { false }, hostWasPlaying { false }, autoSwitchPending { false };
     float fade = 0.0f;
 
     std::array<float, kScopeSize> scopeM {}, scopeS {};
