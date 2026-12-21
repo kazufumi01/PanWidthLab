@@ -9,14 +9,14 @@
 namespace ui
 {
 // remapped to the flat tokens (jpk::flat::col); only the stereo field view still uses these names
-const juce::Colour kBg      = jpk::flat::col::panel;
-const juce::Colour kPanel   = jpk::flat::col::panel;
-const juce::Colour kLine    = jpk::flat::col::line;
-const juce::Colour kText    = jpk::flat::col::text;
-const juce::Colour kMuted   = jpk::flat::col::sub;
-const juce::Colour kAccent  = jpk::flat::col::data;     // yours
-const juce::Colour kClean   = jpk::flat::col::sub;      // reference
-const juce::Colour kGold    = jpk::flat::col::target;
+inline const juce::Colour& kBg = jpk::flat::col::panel;
+inline const juce::Colour& kPanel = jpk::flat::col::panel;
+inline const juce::Colour& kLine = jpk::flat::col::line;
+inline const juce::Colour& kText = jpk::flat::col::text;
+inline const juce::Colour& kMuted = jpk::flat::col::sub;
+inline const juce::Colour& kAccent = jpk::flat::col::data;     // yours
+inline const juce::Colour& kClean = jpk::flat::col::sub;      // reference
+inline const juce::Colour& kGold = jpk::flat::col::target;
 inline juce::Font uiFont (float s, bool bold = false) { return jpk::flat::sans (s * 1.12f, bold); }
 }
 

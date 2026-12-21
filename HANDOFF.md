@@ -2,6 +2,7 @@
 # HANDOFF — 作業の現在地（Pan & Width Lab）
 
 ## 現在地（手動/AI更新欄）
+- 2026-12-21 追記：0.1.12。ゴニオ画面が黒い原因は、ui::k* 色定数が jpk::flat::col（inline 変数）の値コピーで、配布ビルド（LTO）では 0（透明の黒）に固定されていたこと（0.1.7〜0.1.11）。参照に変更して解決。テストビルドでは再現しない。
 - 2026-12-21 追記：0.1.11（+0.0.1 済）。ゴニオメーターを見やすく（線で結ぶ・残像・信号なし表示・停止時は消える）。DSP・パラメーター変更なし。test/run.sh fails=0、auval 合格。ユーザー承認で commit・push・Release v0.1.11。Windows 実機は未確認。
 - 2026-12-20 追記：0.1.10（+0.0.1 済）。Windows(MSVC C4576)ビルド失敗の修正：PluginEditor.cpp のミッションコード表示行の複合リテラルを static 配列 kLv に置換（挙動不変）。ビルド・auval 合格・導入済み、test/run.sh fails=0、Mac pkg/zip（Universal）作成済み。Windows Actions と DAW 実機は未確認。
 - 2026-12-20 追記：0.1.9（+0.0.1 済）。JpkFlat.h の boldTerms のヒープ破壊（範囲外書き込み）を修正（jpk-lab-core 0.1.22 と同じ最小パッチ。JpkFlat.h の他の差分は未同期）。ビルド・auval（Pwl1）合格・導入済み、test/run.sh fails=0。DAW 実機は未確認。
