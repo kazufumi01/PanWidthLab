@@ -102,11 +102,13 @@ void StereoFieldView::paint (juce::Graphics& g)
         }
         else
         {
-            const float k = rad * 0.9f / std::max (0.01f, peak);
+            // fixed scale, so the size follows the level: a −6 dBFS peak reaches the rim, louder samples stay on it
+            const float k = rad * 2.0f;
             auto pointOf = [&] (float mm, float ss)
             {
                 if (mm < 0.0f) { mm = -mm; ss = -ss; }   // fold to the upper half (half-plane goniometer)
-                return juce::Point<float> (o.x - ss * k, o.y - mm * k);   // S = (L−R)/2 > 0 means left
+                const float len = std::sqrt (mm * mm + ss * ss) * k, lim = len > rad ? rad / len : 1.0f;
+                return juce::Point<float> (o.x - ss * k * lim, o.y - mm * k * lim);   // S = (L−R)/2 > 0 means left
             };
             // afterglow: older frames first, fainter
             for (int age = kTrails - 1; age > 0; --age)
