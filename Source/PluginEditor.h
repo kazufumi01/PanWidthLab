@@ -37,7 +37,10 @@ private:
     int hitMemo (juce::Point<float>) const;
     float posForX (float x) const;
     PanWidthProcessor& proc;
+    static constexpr int kTrails = 4;                    // current frame + 3 frames of afterglow
     std::array<float, PanWidthProcessor::kScopeSize> m {}, s {};
+    std::array<std::array<float, PanWidthProcessor::kScopeSize>, kTrails> trailM {}, trailS {};
+    int staleTicks = 0;
     std::array<juce::Rectangle<float>, pw::kParts> memoRects {};
     juce::Rectangle<float> memoLine;
     int dragPart = -1;

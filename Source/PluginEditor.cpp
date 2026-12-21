@@ -16,7 +16,16 @@ juce::String fmt (float v, int dec, const juce::String& unit = {})
 
 //==============================================================================
 //==============================================================================
-void StereoFieldView::update() { proc.copyScope (m, s); repaint(); }
+void StereoFieldView::update()
+{
+    for (int a = kTrails - 1; a > 0; --a) { trailM[(size_t) a] = trailM[(size_t) a - 1]; trailS[(size_t) a] = trailS[(size_t) a - 1]; }
+    proc.copyScope (m, s);
+    // the ring stands still when the host stops calling us: let the picture fade out
+    if (m == trailM[0] && s == trailS[0]) ++staleTicks; else staleTicks = 0;
+    trailM[0] = m; trailS[0] = s;
+    if (staleTicks > 8) { m.fill (0.0f); s.fill (0.0f); for (auto& t : trailM) t.fill (0.0f); for (auto& t : trailS) t.fill (0.0f); }
+    repaint();
+}
 
 int StereoFieldView::hitMemo (juce::Point<float> pt) const
 {
@@ -84,15 +93,46 @@ void StereoFieldView::paint (juce::Graphics& g)
     }
     else
     {
-        float peak = 1.0e-4f;
+        float peak = 0.0f;
         for (int i = 0; i < PanWidthProcessor::kScopeSize; ++i) peak = std::max (peak, std::abs (m[(size_t) i]) + std::abs (s[(size_t) i]));
-        const float k = rad * 0.85f / std::max (0.05f, peak);
-        g.setColour (kAccent.withAlpha (0.55f));
-        for (int i = 0; i < PanWidthProcessor::kScopeSize; ++i)
+        if (peak < 0.001f)   // -60 dB: say so, instead of an empty half circle
         {
-            float mm = m[(size_t) i], ss = s[(size_t) i];
-            if (mm < 0.0f) { mm = -mm; ss = -ss; }   // fold to the upper half (half-plane goniometer)
-            g.fillRect (o.x - ss * k - 1.0f, o.y - mm * k - 1.0f, 2.0f, 2.0f);   // S = (L−R)/2 > 0 means left
+            g.setColour (kMuted); g.setFont (uiFont (12.0f, true));
+            g.drawText (u8 (ja ? "信号がありません" : "No signal"), juce::Rectangle<float> (o.x - 120.0f, o.y - rad * 0.5f - 10.0f, 240.0f, 20.0f), juce::Justification::centred);
+        }
+        else
+        {
+            const float k = rad * 0.9f / std::max (0.01f, peak);
+            auto pointOf = [&] (float mm, float ss)
+            {
+                if (mm < 0.0f) { mm = -mm; ss = -ss; }   // fold to the upper half (half-plane goniometer)
+                return juce::Point<float> (o.x - ss * k, o.y - mm * k);   // S = (L−R)/2 > 0 means left
+            };
+            // afterglow: older frames first, fainter
+            for (int age = kTrails - 1; age > 0; --age)
+            {
+                g.setColour (kAccent.withAlpha (0.20f / (float) age));
+                for (int i = 0; i < PanWidthProcessor::kScopeSize; i += 2)
+                {
+                    const auto pt = pointOf (trailM[(size_t) age][(size_t) i], trailS[(size_t) age][(size_t) i]);
+                    g.fillRect (pt.x - 1.5f, pt.y - 1.5f, 3.0f, 3.0f);
+                }
+            }
+            // trace of the current frame: lines join neighbouring samples (also visible for a mono signal, which lies on the M axis)
+            juce::Path trace;
+            for (int i = 0; i < PanWidthProcessor::kScopeSize; ++i)
+            {
+                const auto pt = pointOf (m[(size_t) i], s[(size_t) i]);
+                if (i == 0 || (m[(size_t) i] < 0.0f) != (m[(size_t) i - 1] < 0.0f)) trace.startNewSubPath (pt); else trace.lineTo (pt);
+            }
+            g.setColour (kAccent.withAlpha (0.35f));
+            g.strokePath (trace, juce::PathStrokeType (1.2f));
+            g.setColour (kAccent.withAlpha (0.95f));
+            for (int i = 0; i < PanWidthProcessor::kScopeSize; ++i)
+            {
+                const auto pt = pointOf (m[(size_t) i], s[(size_t) i]);
+                g.fillRect (pt.x - 1.25f, pt.y - 1.25f, 2.5f, 2.5f);
+            }
         }
     }
 
